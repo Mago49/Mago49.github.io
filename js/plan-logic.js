@@ -499,6 +499,20 @@ export function validatePlanParams(params, todayKey) {
   return { ok: true };
 }
 
+// (46) Dias Obrigado da plataforma dentro do período. obrigadoDays = dias FIXOS
+// do mês (1–31); dia que não existe no mês (31 em mês de 30) nunca bate.
+export function obrigadoKeysInRange(obrigadoDays, startKey, endKey) {
+  const set = new Set((Array.isArray(obrigadoDays) ? obrigadoDays : []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 31));
+  if (!set.size || !isValidDayKey(startKey) || !isValidDayKey(endKey) || startKey > endKey) return [];
+  const out = [];
+  let key = startKey;
+  for (let guard = 0; key <= endKey && guard < 400; guard++) {
+    if (set.has(Number(key.slice(8, 10)))) out.push(key);
+    key = addDaysKey(key, 1);
+  }
+  return out;
+}
+
 // ---------- o plano ----------
 
 /**
@@ -526,9 +540,15 @@ export function buildPlan(params, todayKey = null) {
   if (emOnly && realEm.size + predEm.size === 0) {
     return { ok: false, error: 'Sem dia de emissão do Misterioso no período (ciclo encerrado sem volta prevista, ou plataforma sem ciclo).' };
   }
-  const filtered = emOnly
+  const filteredBase = emOnly
     ? listActiveDays(p.startKey, p.endKey, [], [...realEm, ...predEm], [...(Array.isArray(p.excludeKeys) ? p.excludeKeys : []), ...pauseKeys])
     : listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, excluded);
+  // (46) 🙏 Não apostar no dia Obrigado (menos os dias que o usuário desconsiderou).
+  const obrIgnore = new Set(cleanKeyList(p.obrigadoIgnore, p.startKey, p.endKey));
+  const obrSkip = p.obrigadoMode === 'skip' ? cleanKeyList(p.obrigadoKeys, p.startKey, p.endKey).filter(k => !obrIgnore.has(k)) : [];
+  const obrSet = new Set(obrSkip);
+  const filtered = obrSet.size ? filteredBase.filter(d => !obrSet.has(d.key)) : filteredBase;
+  const obrRemoved = filteredBase.filter(d => obrSet.has(d.key)).map(d => d.key);
   let days = filtered;
   // (19) Intercalar: 1 dia por semana, revezando entre os dias marcados.
   const alternate = p.weekMode === 'alternate' && !emOnly;
@@ -537,12 +557,12 @@ export function buildPlan(params, todayKey = null) {
     alt = pickAlternateDays(p.startKey, p.weekdaysOff, filtered, listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, null), p.phase, p.weekCount);
     days = alt.days;
   }
-  if (days.length === 0) return { ok: false, error: emOnly ? 'Os dias de emissão do período caem em dias proibidos ou fora do ciclo.' : 'Nenhum dia ativo no período (folgas, dias proibidos, dias de emissão ou rotina sem dias).' };
+  if (days.length === 0) return { ok: false, error: emOnly ? 'Os dias de emissão do período caem em dias proibidos, fora do ciclo ou em dia Obrigado.' : 'Nenhum dia ativo no período (folgas, dias proibidos, dias de emissão, dia Obrigado ou rotina sem dias).' };
   const baseDays = listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, null).length;
   const skippedForbidden = baseDays - listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, p.excludeKeys).length;
   const withEmission = [...(Array.isArray(p.excludeKeys) ? p.excludeKeys : []), ...skipKeys];
   const skippedEmission = listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, p.excludeKeys).length - listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, withEmission).length;
-  const skippedPause = listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, withEmission).length - filtered.length;
+  const skippedPause = listActiveDays(p.startKey, p.endKey, p.weekdaysOff, p.onlyKeys, withEmission).length - filteredBase.length;
 
   const stakesC = normalizeStakes(p.stakes);
   const targetC = toCents(p.target);
@@ -575,7 +595,7 @@ export function buildPlan(params, todayKey = null) {
       let idx = -1;
       days.forEach((d, i) => { if (d.key <= dk) idx = i; });
       if (idx < 0) { zeroNotes.push(`🏧 ${fmtDM(dk)} vem antes do 1º dia de aposta — ignorado.`); return; }
-      if (days[idx].key !== dk) zeroNotes.push(`🏧 ${fmtDM(dk)} não tem aposta — zera em ${fmtDM(days[idx].key)}.`);
+      if (days[idx].key !== dk) zeroNotes.push(obrSet.has(dk) ? `🏧 ${fmtDM(dk)} é dia Obrigado (sem aposta) — zera em ${fmtDM(days[idx].key)}. Se preferir, mude a data do 🏧.` : `🏧 ${fmtDM(dk)} não tem aposta — zera em ${fmtDM(days[idx].key)}.`);
       zeroIdx.push(idx);
     });
     zeroIdx.push(days.length - 1);
@@ -624,6 +644,13 @@ export function buildPlan(params, todayKey = null) {
   if (emOnly) warnings.push(`🎯 Só nos dias de emissão: ${days.length} dia(s)${predEm.size ? ` — ${days.filter(d => predEm.has(d.key)).length} 🔮 previsto(s) do próximo ciclo` : ''} (folgas da semana não valem pra esta plataforma).`);
   if (!emOnly && skippedEmission > 0) warnings.push(`${skippedEmission} dia(s) de emissão do Misterioso pulado(s).`);
   if (!emOnly && skippedPause > 0) warnings.push(`${skippedPause} dia(s) fora do ciclo (encerrado ou virada do mês instável) pulado(s).`);
+  // (46) 🙏 Obrigado: só informa — nada é movido sozinho.
+  if (obrRemoved.length) {
+    warnings.push(emOnly
+      ? `🙏 ${obrRemoved.length} dia(s) de emissão caem em dia Obrigado (${obrRemoved.map(fmtDM).join(', ')}) — sem aposta neles. Pra apostar, desconsidere o Obrigado nesse dia.`
+      : `🙏 ${obrRemoved.length} dia(s) Obrigado sem aposta: ${obrRemoved.map(fmtDM).join(', ')}.`);
+  }
+  if (obrSet.has(p.endKey)) warnings.push(`🙏 O último dia do plano (${fmtDM(p.endKey)}) é dia Obrigado — sem aposta nele; o plano fecha em ${fmtDM(days[days.length - 1].key)}. Se precisar, mude o fim do plano.`);
   if (boostedDays > 0) warnings.push(`${boostedDays} dia(s) em época de velocidade recebem fatia maior da meta.`);
   if (alt) {
     const perWeek = Math.max(1, Math.round(Number(p.weekCount) || 1)); // (45)
@@ -706,6 +733,7 @@ export function buildPlan(params, todayKey = null) {
       plannedC: plannedCum,
       cashShortC, // (28)
       zeroKeys, // (44)
+      obrigadoSkipped: obrRemoved, // (46)
       excessC,
       activeDays: out.filter(d => d.plannedC > 0).length, // (28) dia limitado a R$ 0 não conta
       maxDayC: Math.max(...planned),
@@ -762,7 +790,18 @@ export function buildGroupPlan(base, members, group, todayKey = null) {
       goal: { mode: 'none', value: 0, baseBalance: 0 },
       phase: i,
       phaseCount: n,
-      group: ref
+      group: ref,
+      // (46) regras individuais: vazio = herda do grupo
+      floor: m.ownFloor === true ? Math.max(0, Number(m.floor) || 0) : base.floor,
+      cap: m.ownCap === true ? (Number(m.cap) > 0 ? Number(m.cap) : null) : base.cap,
+      stakes: m.ownStakes === true && Array.isArray(m.stakes) && m.stakes.length ? m.stakes.slice() : base.stakes,
+      ownFloor: m.ownFloor === true,
+      ownCap: m.ownCap === true,
+      ownStakes: m.ownStakes === true,
+      ownObrigado: m.ownObrigado === true,
+      obrigadoMode: m.obrigadoMode === 'skip' ? 'skip' : 'normal',
+      obrigadoKeys: Array.isArray(m.obrigadoKeys) ? m.obrigadoKeys : [],
+      obrigadoIgnore: Array.isArray(m.obrigadoIgnore) ? m.obrigadoIgnore : []
     };
     const plan = buildPlan(params, todayKey);
     return plan.ok
@@ -974,7 +1013,15 @@ export function sanitizeParams(p) {
     zero: cleanZero(p.zero, startKey, endKey),
     emissionMode: p.emissionMode === 'only' ? 'only' : 'skip',
     emissionOnlyKeys: p.emissionMode === 'only' ? cleanKeyList(p.emissionOnlyKeys, startKey, endKey) : [],
-    predictedKeys: p.emissionMode === 'only' ? cleanKeyList(p.predictedKeys, startKey, endKey) : []
+    predictedKeys: p.emissionMode === 'only' ? cleanKeyList(p.predictedKeys, startKey, endKey) : [],
+    // (46) regras individuais dentro do grupo + 🙏 Obrigado
+    ownFloor: p.ownFloor === true,
+    ownCap: p.ownCap === true,
+    ownStakes: p.ownStakes === true,
+    ownObrigado: p.ownObrigado === true,
+    obrigadoMode: p.obrigadoMode === 'skip' ? 'skip' : 'normal',
+    obrigadoKeys: p.obrigadoMode === 'skip' ? cleanKeyList(p.obrigadoKeys, startKey, endKey) : [],
+    obrigadoIgnore: p.obrigadoMode === 'skip' ? cleanKeyList(p.obrigadoIgnore, startKey, endKey) : []
   };
 }
 

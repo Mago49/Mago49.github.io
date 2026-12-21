@@ -226,7 +226,8 @@ import {
   addDaysKey, toCents, fromCents, EMISSION_CYCLE_DAYS, emissionKeysInRange,
   WEEK_MODES, buildGroupPlan, RESERVE_MODES, cleanReserve, applyReserve,
   planUpdateDiff, isSignificantChange, plannedAfterC, planDayOf, overlaySavedDays, projectRolloverPath, overlayGroupSavedDays,
-  ZERO_MODES, ZERO_MAX_COUNT // (44)
+  ZERO_MODES, ZERO_MAX_COUNT, // (44)
+  obrigadoKeysInRange // (46)
 } from './plan-logic.js';
 import { activeStop } from './stop-reasons.js'; // (32)
 import { getPlatformSpeed, dayBoostsFor, formatMult } from './speed-logic.js';
@@ -329,7 +330,10 @@ const form = {
   // (44)
   zero: { mode: 'end', dates: [], count: 2 },  // 🏧 zerar o Rollover
   emissionMode: 'skip',   // 'skip' | 'only' (modo plataforma)
-  groupEmissionOnly: {}   // { [platformId]: true } — 🎯 só emissão (modo grupo)
+  groupEmissionOnly: {},  // { [platformId]: true } — 🎯 só emissão (modo grupo)
+  groupObrigado: 'normal', // (46) 🙏 'normal' | 'skip' — vale pra todas do grupo
+  groupOverrides: {},     // (46) { [platformId]: { floor, cap (texto), stakes[], obrigado, obrigadoIgnore[] } } — vazio = igual ao grupo
+  indiv: null             // (46) regras individuais do plano salvo (preservadas ao salvar sozinha)
 };
 
 function isGroupMode() {
@@ -568,6 +572,24 @@ function currentFloor() {
   return Number.isFinite(v) ? v : 0;
 }
 
+// (46) Regras individuais de um plano salvo que veio de grupo: preservadas
+// (e os dias Obrigado recalculados pro período) quando salva sozinha.
+function indivParams() {
+  const ind = form.indiv;
+  if (!ind) return {};
+  const pf = findPlatform(form.platformId);
+  const skip = ind.obrigadoMode === 'skip';
+  return {
+    ownFloor: !!ind.ownFloor,
+    ownCap: !!ind.ownCap,
+    ownStakes: !!ind.ownStakes,
+    ownObrigado: !!ind.ownObrigado,
+    obrigadoMode: skip ? 'skip' : 'normal',
+    obrigadoKeys: skip && pf ? obrigadoKeysInRange(pf.obrigadoDays, form.startKey, form.endKey) : [],
+    obrigadoIgnore: skip ? (ind.obrigadoIgnore || []).slice() : []
+  };
+}
+
 function currentParams() {
   const palette = getPalette();
   const stakes = Array.isArray(form.stakes) && form.stakes.length
@@ -598,6 +620,7 @@ function currentParams() {
     phase: form.phase,
     phaseCount: form.phaseCount,
     group: form.groupRef,
+    ...indivParams(), // (46)
     // (20)
     reserve: reserveFromForm(form.reserve),
     reservedC: form.reservedC,
@@ -800,6 +823,7 @@ function applyParamsToForm(params) {
   form.phase = p.phase;
   form.phaseCount = p.phaseCount;
   form.groupRef = p.group;
+  form.indiv = { ownFloor: p.ownFloor, ownCap: p.ownCap, ownStakes: p.ownStakes, ownObrigado: p.ownObrigado, obrigadoMode: p.obrigadoMode, obrigadoIgnore: p.obrigadoIgnore.slice() }; // (46)
   form.reserve = reserveToForm(p.reserve);
   form.reservedC = p.reservedC || 0;
   form.targetMode = p.targetMode;   // (24)
@@ -949,6 +973,12 @@ function renderSkeleton() {
           <p id="planSkipHint" class="plan-hint"></p>
         </div>
 
+        <div class="plan-field app-hidden" id="planObrigadoField" data-ptab="restricoes">
+          <span class="plan-label">🙏 Dia Obrigado <small>não apostar</small></span>
+          <div id="planObrigado" class="plan-chips" role="group" aria-label="Apostar no dia Obrigado"></div>
+          <p id="planObrigadoHint" class="plan-hint"></p>
+        </div>
+
         <div class="plan-field" data-ptab="restricoes">
           <span class="plan-label">Piso diário</span>
           <div id="planFloorModes" class="plan-chips" role="group" aria-label="Piso diário"></div>
@@ -1036,7 +1066,7 @@ function renderSkeleton() {
 // Campos do formulário de cada aba (● alteração não salva).
 const TAB_FORM_KEYS = {
   caixa: ['target', 'reserve', 'goal', 'groupBase', 'groupReserve', 'zero'],
-  restricoes: ['startKey', 'endKey', 'weekdaysOff', 'weekMode', 'weekCount', 'followRoutineId', 'followGroup', 'skipEmissions', 'emissionMode', 'groupEmissionOnly', 'floorMode', 'floor', 'groupFloorMode', 'groupFloor', 'cap', 'stakes', 'buy'],
+  restricoes: ['startKey', 'endKey', 'weekdaysOff', 'weekMode', 'weekCount', 'followRoutineId', 'followGroup', 'skipEmissions', 'emissionMode', 'groupEmissionOnly', 'groupObrigado', 'groupOverrides', 'floorMode', 'floor', 'groupFloorMode', 'groupFloor', 'cap', 'stakes', 'buy'],
   modulador: ['curve', 'intensity', 'rhythm', 'seed']
 };
 
@@ -1064,6 +1094,7 @@ function tabCounts() {
   if (parseMoneyInput(form.cap) > 0) r++;
   if (Array.isArray(form.stakes) && form.stakes.length && form.stakes.length < palette.stakes.length) r++;
   if (form.buy.enabled) r++;
+  if (group && (form.groupObrigado === 'skip' || Object.keys(form.groupOverrides).length)) r++; // (46)
   let c = 0;
   if (form.zero.mode !== 'end') c++; // (44)
   if (group) {
@@ -1435,6 +1466,19 @@ function renderChips() {
       });
     }
   }
+  // (46) 🙏 Dia Obrigado (grupo): vale pra todas; cada plataforma muda na linha dela.
+  const obr = $('planObrigado');
+  if (obr) {
+    obr.replaceChildren();
+    [['normal', 'Apostar normal'], ['skip', 'Não apostar (todas)']].forEach(([id, label]) => {
+      obr.appendChild(chip(label, form.groupObrigado === id, () => {
+        form.groupObrigado = id;
+        renderChips();
+        syncInputs();
+        schedulePreview(0);
+      }));
+    });
+  }
   // Valores de aposta
   const stakesBox = $('planStakes');
   const palette = getPalette();
@@ -1708,6 +1752,11 @@ function syncGroupInputs() {
   hide('planRadar', group);
   const isBetGroup = !!(g && g.routine.action === 'bet');
   hide('planGroupFollowField', !(group && isBetGroup));
+  hide('planObrigadoField', !group); // (46)
+  const oh = $('planObrigadoHint');
+  if (oh) oh.textContent = form.groupObrigado === 'skip'
+    ? 'Ninguém aposta no dia Obrigado de cada plataforma (dias fixos do mês cadastrados nela). Pra mudar só uma, abra a linha dela na Prévia → ⚙️ Só desta plataforma.'
+    : 'Todas apostam normal no dia Obrigado. Pra pular só em uma, abra a linha dela na Prévia → ⚙️ Só desta plataforma.';
   const gf = $('planGroupFollow');
   if (gf) gf.checked = form.followGroup;
   const gfl = $('planGroupFollowLabel'); // (45) nome e dias da rotina
@@ -2171,6 +2220,7 @@ function selectPlatform(id) {
   form.skipEmissions = [];
   form.zero = { mode: 'end', dates: [], count: 2 }; // (44)
   form.emissionMode = 'skip';
+  form.indiv = null; // (46)
   form.reserve = { mode: 'none', valueText: '' };
   form.reservedC = 0;
   // (24) origem da meta
@@ -2209,7 +2259,8 @@ function selectGroup(routineId) {
   const g = currentGroup();
   if (!g) { form.groupId = null; selectPlatform(''); return; }
   // Plano do grupo já salvo: os parâmetros comuns vêm do 1º membro salvo.
-  const saved = g.ids.map(id => getSavedPlan(id)).find(sp => sp && sp.params && sp.params.group && sp.params.group.routineId === routineId);
+  const savedAll = g.ids.map(id => getSavedPlan(id)).filter(sp => sp && sp.params && sp.params.group && sp.params.group.routineId === routineId); // (46)
+  const saved = savedAll[0];
   if (saved) {
     applyParamsToForm(saved.params);
     form.groupRef = null;
@@ -2217,7 +2268,10 @@ function selectGroup(routineId) {
     form.phaseCount = 1;
     form.followRoutineId = null;
     form.goal = { mode: 'none', valueText: '', baseBalance: 0 };
-    const f = Number(saved.params.floor) || 0;
+    const gb = groupBaseNumbers(savedAll); // (46) base do grupo = 1º membro SEM regra própria
+    form.cap = gb.cap ? fmtMoneyInput(gb.cap) : '';
+    form.stakes = gb.stakes.slice();
+    const f = Number(gb.floor) || 0;
     form.groupFloorMode = f > 0 ? 'manual' : 'none';
     form.groupFloor = f > 0 ? fmtMoneyInput(f) : '';
     form.followGroup = g.routine.action === 'bet' ? saved.params.followRoutineId === routineId : true;
@@ -2242,6 +2296,15 @@ function selectGroup(routineId) {
       if (r.mode !== 'none') form.groupReserve[id] = r;
     }
   });
+  // (46) regras individuais + 🙏 do grupo, lidas dos planos salvos
+  form.indiv = null;
+  form.groupOverrides = {};
+  form.groupObrigado = 'normal';
+  if (savedAll.length) {
+    const ovs = savedGroupOverrides(savedAll);
+    form.groupOverrides = ovs.groupOverrides;
+    form.groupObrigado = ovs.groupObrigado;
+  }
   renderChips();
   syncInputs();
   renderPlatformInfo();
@@ -2760,11 +2823,74 @@ function formGroupCfg() {
     groupBase: form.groupBase,
     groupReserve: form.groupReserve,
     groupEmissionOnly: form.groupEmissionOnly, // (44)
+    groupObrigado: form.groupObrigado, // (46)
+    groupOverrides: form.groupOverrides, // (46)
     followGroup: form.followGroup,
     deductToday: form.groupDeductToday,
     onlyIds: null,
     noCap: false
   };
+}
+
+// ---------- (46) regras individuais por plataforma dentro do grupo ----------
+
+// Texto do campo → número (≥ 0) ou undefined (vazio/inválido = igual ao grupo).
+function ovMoney(text) {
+  const t = String(text === undefined || text === null ? '' : text).trim();
+  if (!t) return undefined;
+  const v = parseMoneyInput(t);
+  return Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+// Campos do membro vindos das regras individuais (e do 🙏 do grupo).
+function memberOverrideFields(p, cfg, valid) {
+  const ov = (cfg.groupOverrides && cfg.groupOverrides[p.id]) || {};
+  const palette = getPalette();
+  const fl = ovMoney(ov.floor);
+  const cp = ovMoney(ov.cap);
+  const st = Array.isArray(ov.stakes) ? ov.stakes.filter(x => palette.stakes.includes(x)) : [];
+  const own = ov.obrigado === 'skip' || ov.obrigado === 'normal';
+  const mode = own ? ov.obrigado : (cfg.groupObrigado === 'skip' ? 'skip' : 'normal');
+  return {
+    ownFloor: fl !== undefined, floor: fl || 0,
+    ownCap: cp !== undefined, cap: cp > 0 ? cp : null,
+    ownStakes: st.length > 0, stakes: st,
+    ownObrigado: own,
+    obrigadoMode: mode,
+    obrigadoKeys: mode === 'skip' && valid ? obrigadoKeysInRange(p.obrigadoDays, cfg.startKey, cfg.endKey) : [],
+    obrigadoIgnore: mode === 'skip' && Array.isArray(ov.obrigadoIgnore) ? ov.obrigadoIgnore.slice() : []
+  };
+}
+
+// Base do grupo (piso, teto, valores): 1º plano salvo SEM regra própria nesse campo.
+function groupBaseNumbers(savedList) {
+  const list = (savedList || []).filter(x => x && x.params);
+  if (!list.length) return { floor: 0, cap: null, stakes: getPalette().stakes.slice() };
+  const pick = (flag) => sanitizeParams((list.find(x => x.params[flag] !== true) || list[0]).params);
+  return { floor: pick('ownFloor').floor, cap: pick('ownCap').cap, stakes: pick('ownStakes').stakes };
+}
+
+// Regras individuais lidas dos planos salvos do grupo.
+function savedGroupOverrides(savedList) {
+  const palette = getPalette();
+  const list = (savedList || []).filter(x => x && x.params);
+  const groupOverrides = {};
+  list.forEach(x => {
+    const q = sanitizeParams(x.params);
+    const ov = {};
+    if (q.ownFloor) ov.floor = q.floor > 0 ? fmtMoneyInput(q.floor) : '0';
+    if (q.ownCap) ov.cap = q.cap ? fmtMoneyInput(q.cap) : '0';
+    if (q.ownStakes) {
+      const st = q.stakes.filter(v => palette.stakes.includes(v));
+      if (st.length) ov.stakes = st;
+    }
+    if (q.ownObrigado) ov.obrigado = q.obrigadoMode;
+    if (q.obrigadoMode === 'skip' && q.obrigadoIgnore.length) ov.obrigadoIgnore = q.obrigadoIgnore.slice();
+    if (Object.keys(ov).length) groupOverrides[x.platformId] = ov;
+  });
+  const inherit = list.find(x => x.params.ownObrigado !== true);
+  const groupObrigado = inherit && inherit.params.obrigadoMode === 'skip' ? 'skip' : 'normal';
+  return { groupOverrides, groupObrigado };
 }
 
 function groupMembers(g, cfg = formGroupCfg()) {
@@ -2817,6 +2943,7 @@ function groupMembers(g, cfg = formGroupCfg()) {
       pauseKeys: valid ? betPauseKeys(p, cfg.startKey, cfg.endKey, t) : [],
       dayBoost: valid ? dayBoostsFor(speedCfg, p.id, cfg.startKey, cfg.endKey) : {}
     };
+    Object.assign(m, memberOverrideFields(p, cfg, valid)); // (46)
     if (g.routine.action === 'bet' && cfg.followGroup && valid) {
       m.followRoutineId = g.routine.id;
       m.onlyKeys = routineBetDays(g.routine, p, cfg.startKey, cfg.endKey);
@@ -2920,7 +3047,7 @@ function renderGroupPreview() {
         head.appendChild(el('span', 'plan-group-meta', `${m.plan.days.length} dia(s) · pico ${fmtShort(peak.key)} ${formatCurrency(fromCents(peak.plannedC))}${sp}${rsv}`));
         head.appendChild(el('span', 'plan-group-total', formatCurrency(fromCents(m.plan.totals.plannedC))));
       } else {
-        head.appendChild(el('span', 'plan-group-meta plan-group-err', `${m.error || 'Sem plano'}${rsv}`));
+        head.appendChild(el('span', 'plan-group-meta plan-group-err', `${m.error || 'Sem plano'}${/piso|teto|aposta/i.test(m.error || '') ? ' · toque e ajuste só desta plataforma em ⚙️' : ''}${rsv}`)); // (46)
       }
       head.addEventListener('click', () => {
         if (openGroupRows.has(m.platformId)) openGroupRows.delete(m.platformId); else openGroupRows.add(m.platformId);
@@ -2953,6 +3080,98 @@ function renderGroupPreview() {
     });
   }
   renderGroupActions();
+}
+
+// (46) ⚙️ Regras só desta plataforma dentro do grupo (vazio = igual ao grupo).
+function renderMemberIndividual(pid, member) {
+  const box = el('div', 'plan-group-indiv');
+  const palette = getPalette();
+  const cur = () => form.groupOverrides[pid] || {};
+  const setOv = (patch) => {
+    const next = { ...cur(), ...patch };
+    Object.keys(next).forEach(k => {
+      const v = next[k];
+      if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) delete next[k];
+    });
+    if (Object.keys(next).length) form.groupOverrides[pid] = next; else delete form.groupOverrides[pid];
+  };
+  const redraw = () => { syncInputs(); renderGroupPreview(); };
+  box.appendChild(el('span', 'plan-label', '⚙️ Só desta plataforma'));
+  box.appendChild(el('p', 'plan-hint', 'Vazio = igual ao grupo. Piso e teto: 0 = sem piso / sem teto.'));
+  // Piso e teto
+  const row = el('div', 'plan-group-indiv-row');
+  const mkField = (label, key, placeholder) => {
+    const f = el('label', 'plan-group-indiv-field');
+    f.appendChild(el('span', 'plan-hint', label));
+    const inp = el('input', 'plan-input');
+    inp.type = 'text';
+    inp.inputMode = 'decimal';
+    inp.autocomplete = 'off';
+    inp.placeholder = placeholder;
+    inp.value = cur()[key] || '';
+    inp.setAttribute('aria-label', `${label} de ${member.name}`);
+    inp.addEventListener('change', () => { setOv({ [key]: inp.value.trim() }); redraw(); });
+    f.appendChild(inp);
+    return f;
+  };
+  const gFloor = form.groupFloorMode === 'manual' && parseMoneyInput(form.groupFloor) > 0 ? form.groupFloor : 'sem piso';
+  const gCap = parseMoneyInput(form.cap) > 0 ? form.cap : 'sem teto';
+  row.appendChild(mkField('Piso diário (R$)', 'floor', `grupo: ${gFloor}`));
+  row.appendChild(mkField('Teto diário (R$)', 'cap', `grupo: ${gCap}`));
+  box.appendChild(row);
+  if (cur().floor && ovMoney(cur().floor) === undefined) box.appendChild(el('p', 'plan-hint plan-group-indiv-warn', '⚠ Piso inválido — usando o do grupo.'));
+  if (cur().cap && ovMoney(cur().cap) === undefined) box.appendChild(el('p', 'plan-hint plan-group-indiv-warn', '⚠ Teto inválido — usando o do grupo.'));
+  // Valores de aposta
+  box.appendChild(el('span', 'plan-label', 'Valores de aposta'));
+  const stRow = el('div', 'plan-chips');
+  const sel = Array.isArray(cur().stakes) ? cur().stakes.filter(x => palette.stakes.includes(x)) : [];
+  stRow.appendChild(chip('Igual ao grupo', sel.length === 0, () => { setOv({ stakes: [] }); redraw(); }));
+  palette.stakes.forEach(sv => stRow.appendChild(chip(fmtStake(sv), sel.includes(sv), () => {
+    const next = sel.includes(sv) ? sel.filter(x => x !== sv) : [...sel, sv];
+    setOv({ stakes: next.sort((a, b) => a - b) });
+    redraw();
+  })));
+  box.appendChild(stRow);
+  box.appendChild(el('p', 'plan-hint', sel.length ? `Só ${sel.map(fmtStake).join(', ')} nesta plataforma.` : 'Usa os valores de aposta do grupo.'));
+  // 🙏 Obrigado
+  box.appendChild(el('span', 'plan-label', '🙏 Dia Obrigado'));
+  const obRow = el('div', 'plan-chips');
+  const cmode = cur().obrigado || '';
+  [['', 'Igual ao grupo'], ['skip', '🙏 Não apostar'], ['normal', 'Apostar normal']].forEach(([id, label]) => obRow.appendChild(chip(label, cmode === id, () => {
+    setOv({ obrigado: id, ...(id === 'skip' ? {} : { obrigadoIgnore: [] }) });
+    redraw();
+  })));
+  box.appendChild(obRow);
+  const eff = cmode || form.groupObrigado;
+  if (eff === 'skip') {
+    const pf = findPlatform(pid);
+    const okeys = pf ? obrigadoKeysInRange(pf.obrigadoDays, form.startKey, form.endKey) : [];
+    if (!okeys.length) {
+      box.appendChild(el('p', 'plan-hint', 'Sem dia Obrigado no período (os dias ficam em VIP → Obrigado).'));
+    } else {
+      const ign = new Set(cur().obrigadoIgnore || []);
+      const dRow = el('div', 'plan-chips');
+      okeys.forEach(k => dRow.appendChild(chip(`${fmtShort(k)} · ${ign.has(k) ? 'aposta' : 'sem aposta'}`, !ign.has(k), () => {
+        const next = ign.has(k) ? [...ign].filter(x => x !== k) : [...ign, k];
+        setOv({ obrigadoIgnore: next.sort() });
+        redraw();
+      })));
+      box.appendChild(dRow);
+      box.appendChild(el('p', 'plan-hint', 'Toque num dia pra desconsiderar o Obrigado nele (a plataforma aposta nesse dia).'));
+      const emKeys = form.groupEmissionOnly[pid] && pf ? emissionPlanKeys(pf, form.startKey, form.endKey, form.skipEmissions, 'only') : null;
+      const emAll = new Set(emKeys ? [...emKeys.emissionOnlyKeys, ...emKeys.predictedKeys] : []);
+      const zdates = form.zero.mode === 'dates' ? form.zero.dates : [];
+      const warns = [];
+      okeys.forEach(k => {
+        if (ign.has(k)) return;
+        if (emAll.has(k)) warns.push(`${fmtShort(k)} é dia de emissão 🎯`);
+        if (k === form.endKey) warns.push(`${fmtShort(k)} é o último dia do plano`);
+        if (zdates.includes(k)) warns.push(`${fmtShort(k)} é um dia 🏧`);
+      });
+      if (warns.length) box.appendChild(el('p', 'plan-hint plan-group-indiv-warn', `⚠ ${warns.join(' · ')} — sem aposta nele. Desconsidere o Obrigado nesse dia ou ajuste a data.`));
+    }
+  }
+  return box;
 }
 
 // (20) 🔒 Guardar rollover de UMA plataforma do grupo (dentro da linha dela).
@@ -3005,6 +3224,7 @@ function renderMemberReserve(pid, member) {
       ? `Aposta só em: ${all.join(', ')} — mesmo em dia de folga do grupo.`
       : 'Sem dia de emissão no período (ciclo encerrado sem volta prevista, ou sem ciclo) — fica sem plano.'));
   }
+  box.appendChild(renderMemberIndividual(pid, member)); // (46)
   // (42) ⚡ Peso desta plataforma — visível e editável também no grupo.
   const spRow = el('div', 'plan-row plan-group-speed');
   spRow.appendChild(el('span', 'plan-hint plan-speed-info', `⚡ Peso ${formatMult(member.speed)}${member.speed === 1 ? ' (normal — aposta o Rollover)' : ' — meta = Rollover × peso'}`));
@@ -3810,6 +4030,8 @@ function buildGroupRow(g, opts, t, tomorrow) {
   });
   const groupEmissionOnly = {}; // (44)
   saved.forEach(x => { if (x.params && x.params.emissionMode === 'only') groupEmissionOnly[x.platformId] = true; });
+  const ovs = savedGroupOverrides(saved); // (46)
+  const gb = groupBaseNumbers(saved); // (46)
   const cfg = {
     startKey: tomorrow,
     endKey: sp.endKey,
@@ -3817,6 +4039,8 @@ function buildGroupRow(g, opts, t, tomorrow) {
     groupBase: sp.targetBase,
     groupReserve,
     groupEmissionOnly,
+    groupOverrides: ovs.groupOverrides, // (46)
+    groupObrigado: ovs.groupObrigado, // (46)
     followGroup: g.routine.action === 'bet' ? sp.followRoutineId === g.routine.id : true,
     deductToday: true,
     onlyIds: new Set(ids),
@@ -3835,9 +4059,9 @@ function buildGroupRow(g, opts, t, tomorrow) {
     intensity: sp.intensity,
     rhythm: sp.rhythm,
     seed: sp.seed,
-    floor: sp.floor,
-    cap: sp.cap,
-    stakes: sp.stakes.slice(),
+    floor: gb.floor, // (46) base do grupo (membros com regra própria levam a deles)
+    cap: gb.cap,
+    stakes: gb.stakes.slice(),
     buy: { enabled: sp.buy.enabled, multiplier: sp.buy.multiplier },
     skipEmissions: sp.skipEmissions.slice(),
     targetBase: sp.targetBase,
