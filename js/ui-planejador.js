@@ -3114,8 +3114,8 @@ function renderMemberIndividual(pid, member) {
     f.appendChild(inp);
     return f;
   };
-  const gFloor = form.groupFloorMode === 'manual' && parseMoneyInput(form.groupFloor) > 0 ? form.groupFloor : 'sem piso';
-  const gCap = parseMoneyInput(form.cap) > 0 ? form.cap : 'sem teto';
+  const gFloor = form.groupFloorMode === 'manual' && parseMoneyInput(form.groupFloor) > 0 ? form.groupFloor : '—';
+  const gCap = parseMoneyInput(form.cap) > 0 ? form.cap : '—';
   row.appendChild(mkField('Piso diário (R$)', 'floor', `grupo: ${gFloor}`));
   row.appendChild(mkField('Teto diário (R$)', 'cap', `grupo: ${gCap}`));
   box.appendChild(row);

@@ -202,6 +202,7 @@ import {
   computeCurrentWeekLive, closeWeek, isCurrentWeekClosed, canCloseCurrentWeek,
   updateClosedWeek, deleteClosedWeek, addHistoricalWeek, setClosedWeekRealBonus,
   computePlatformTotals, computeOverallTotalsPeriod, computeLiveBalance, computeRolloverLive,
+  computeLiveBalanceRaw, computeRolloverAt, // (47) sugestão de Saldo/Rollover Inicial da nova fase
   computePhaseHistory, startNewPhase, removePhaseByNumber, roundMoney,
   sumRolloverAdjustments, sumRolloverIncreases
 } from './finance-logic.js';
@@ -2022,6 +2023,45 @@ function buildPhaseControls(p) {
     row2.appendChild(initialBalanceInput);
     row2.appendChild(initialRolloverInput);
     wrap.appendChild(row2);
+
+    // (47) Sugestão do sistema: Saldo e Rollover no INSTANTE da fronteira
+    // (domingo 23:59:59.999 antes da segunda escolhida) — nunca o valor
+    // "agora": o que for lançado depois das 00:00 de segunda já conta na
+    // fase nova e somaria 2x. Os campos continuam editáveis; digitou =
+    // a troca de data não sobrescreve mais aquele campo.
+    const phaseCtx = resolveCtxForPlatform(p);
+    const suggestNote = document.createElement('p');
+    suggestNote.className = 'finance-close-week-note';
+    wrap.appendChild(suggestNote);
+    let balanceTouched = false;
+    let rolloverTouched = false;
+    initialBalanceInput.addEventListener('input', () => { balanceTouched = true; });
+    initialRolloverInput.addEventListener('input', () => { rolloverTouched = true; });
+    const applySuggestion = () => {
+      const chosen = dateInput.value ? new Date(`${dateInput.value}T00:00:00`) : null;
+      if (!chosen || isNaN(chosen.getTime()) || chosen.getDay() !== 1 || toLocalDateString(chosen) > toLocalDateString(new Date())) {
+        suggestNote.textContent = 'Escolha uma segunda-feira (hoje ou passada) pra o sistema sugerir o Saldo e o Rollover Inicial.';
+        return;
+      }
+      const edge = new Date(chosen.getTime() - 1);
+      // Semana anterior nunca fechada (ex.: antes da 1ª atividade da plataforma):
+      // o Saldo ao vivo nunca contou o bônus dela, então sugerir somaria algo
+      // que não existe. Nesse caso o valor real é digitado, como sempre foi.
+      if (!isCurrentWeekClosed(p, edge)) {
+        const ws = getWeekStart(edge);
+        suggestNote.textContent = `A semana anterior (${ws.toLocaleDateString('pt-BR')} a ${getWeekEnd(ws).toLocaleDateString('pt-BR')}) não está fechada nesta plataforma — o sistema não sugere com segurança. Digite o Saldo e o Rollover reais.`;
+        return;
+      }
+      const rawBalance = computeLiveBalanceRaw(p, edge, phaseCtx);
+      const balance = roundMoney(Math.max(0, rawBalance));
+      const rollover = roundMoney(computeRolloverAt(p, edge, phaseCtx));
+      if (!balanceTouched) initialBalanceInput.value = balance.toFixed(2);
+      if (!rolloverTouched) initialRolloverInput.value = rollover.toFixed(2);
+      suggestNote.textContent = `Sugestão do sistema para ${chosen.toLocaleDateString('pt-BR')} 00:00 (fim do domingo anterior): Saldo ${formatCurrency(balance)} · Rollover ${formatCurrency(rollover)}. Confira com a plataforma e ajuste se precisar.`
+        + (rawBalance < 0 ? ' ⚠ O Saldo do sistema está negativo (falta lançamento nessa fase) — confira antes de confirmar.' : '');
+    };
+    dateInput.addEventListener('change', applySuggestion);
+    applySuggestion();
 
     const actions = document.createElement('div');
     actions.className = 'reset-modal-buttons';
