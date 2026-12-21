@@ -3018,5 +3018,21 @@ button.pu-why-row { cursor: pointer; }
 .plan-zero-dates:empty { display: none; }
 #planZeroCount { max-width: 8rem; margin-top: 0.35rem; }
 .plan-group-em { margin-top: 0.4rem; }
+
+/* (Sub-entrega 46) ⚙️ regras individuais por plataforma + 🙏 Obrigado */
+.plan-group-indiv {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0 0.6rem 0.6rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px dashed #93c5fd;
+}
+.plan-group-indiv-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.plan-group-indiv-field { display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 7rem; min-width: 7rem; }
+.plan-group-indiv-field .plan-input { min-height: 44px; }
+.plan-group-indiv-warn { color: #b45309; }
 .cal-badge-zero { background: #dcfce7; color: #166534; }
 .cal-badge-pred { background: #ede9fe; color: #5b21b6; }
