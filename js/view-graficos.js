@@ -119,6 +119,7 @@ import {
 } from './ui-calendario-analytics.js';
 import { mountGameCatalog, refreshGameCatalog, unmountGameCatalog } from './ui-game-catalog.js';
 import { mountGrupos, refreshGrupos, resizeGrupos, unmountGrupos } from './ui-grupos.js';
+import { mountFuturo, refreshFuturo, unmountFuturo } from './ui-futuro.js'; // (🔮 Futuro — Sub-entrega 48)
 import { mountTelegram, refreshTelegram, unmountTelegram } from './ui-telegram.js';
 import { TELEGRAM_FEATURE } from './dev-flags.js';
 
@@ -142,7 +143,7 @@ let misteriosoTemplates = [];
 let bonusContextConfirmed = false; // (Sub-entrega E)
 
 // (Análises — Sub-entrega 1)
-const GRAFICOS_TABS = ['geral', 'analises', 'apostado', 'planejador', 'rotinas', 'grupos', 'misterioso', 'calendario', 'jogos']
+const GRAFICOS_TABS = ['geral', 'analises', 'apostado', 'planejador', 'rotinas', 'grupos', 'futuro', 'misterioso', 'calendario', 'jogos']
   .concat(TELEGRAM_FEATURE ? ['telegram'] : []); // (21) aba só com o recurso ligado
 let activeGraficosTab = 'geral'; // lembrada durante a sessão
 let analiseMounted = false;
@@ -158,6 +159,7 @@ let calendarioMountPromise = null;
 let jogosMounted = false; // (Jogos — Sub-entrega 9)
 let gruposMounted = false; // (🏆 Grupos — Sub-entrega 19)
 let gruposMountPromise = null;
+let futuroMounted = false; // (🔮 Futuro — Sub-entrega 48)
 let telegramMounted = false; // (📨 Telegram — Sub-entrega 21)
 
 function loadChartJsScript() {
@@ -759,6 +761,16 @@ function applyGraficosTab(container, token) {
     } else {
       ensureGruposMounted(container, token);
     }
+  } else if (activeGraficosTab === 'futuro') {
+    if (futuroMounted) {
+      refreshFuturo();
+    } else {
+      const root = container.querySelector('#graficosFuturoRoot');
+      if (root) {
+        mountFuturo(root);
+        futuroMounted = true;
+      }
+    }
   } else if (activeGraficosTab === 'misterioso') {
     if (misteriosoMounted) {
       resizeMisterioso();
@@ -839,6 +851,7 @@ function scheduleDailyUpdate() {
     refreshMisterioso(); // (Misterioso) idem
     refreshCalendarioAnalytics(); // (Calendário) idem — guarda o dia que fechou
     refreshGrupos(); // (🏆 Grupos) idem
+    refreshFuturo(); // (🔮 Futuro) idem — o aviso "pronto pra aplicar" muda na virada
     refreshTelegram(); // (📨 Telegram) idem — religa o ao vivo no dia novo
     scheduleDailyUpdate();
   }, nextMidnight - now);
@@ -860,6 +873,7 @@ export async function mount(container) {
   jogosMounted = false;
   gruposMounted = false; // (19)
   gruposMountPromise = null;
+  futuroMounted = false; // (48)
   telegramMounted = false; // (21)
   container.innerHTML = `
     <div class="page-header">
@@ -879,6 +893,7 @@ export async function mount(container) {
       <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="planejador">Planejador</button>
       <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="rotinas">Rotinas</button>
       <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="grupos">🏆 Grupos</button>
+      <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="futuro">🔮 Futuro</button>
       <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="misterioso">Misterioso</button>
       <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="calendario">Calendário</button>
       <button type="button" class="vip-tab-btn graficos-tab-btn" role="tab" data-tab="jogos">Jogos</button>
@@ -1003,6 +1018,10 @@ export async function mount(container) {
 
     <div class="graficos-tab-panel app-hidden" data-tab-panel="grupos" role="tabpanel">
       <div id="graficosGruposRoot"></div>
+    </div>
+
+    <div class="graficos-tab-panel app-hidden" data-tab-panel="futuro" role="tabpanel">
+      <div id="graficosFuturoRoot"></div>
     </div>
 
     <div class="graficos-tab-panel app-hidden" data-tab-panel="misterioso" role="tabpanel">
@@ -1131,6 +1150,9 @@ export function unmount() {
   unmountGrupos();
   gruposMounted = false;
   gruposMountPromise = null;
+  // (🔮 Futuro)
+  unmountFuturo();
+  futuroMounted = false;
   // (📨 Telegram) desliga o ao vivo (onSnapshot) e o relógio da aba
   unmountTelegram();
   telegramMounted = false;

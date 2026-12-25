@@ -56,6 +56,8 @@ export const COLLECTIONS = [
   'platformTraits',
   // (Sub-entrega 19) grupos encerrados da competição (🏆 Grupos).
   'groupArchive',
+  // (Sub-entrega 48) 🔮 Futuro: cenários agendados de grupos/rotinas.
+  'futureSetups',
   // (Sub-entrega 21) 📨 Telegram: canais marcados + horários por dia.
   'telegramSources', 'telegramDays'
 ];
@@ -90,6 +92,7 @@ export const COLLECTION_LABELS = Object.freeze({
   gameConfig: 'Provedores',
   platformTraits: 'Características das plataformas',
   groupArchive: 'Grupos encerrados',
+  futureSetups: 'Cenários futuros',
   telegramSources: 'Telegram: canais',
   telegramDays: 'Telegram: horários por dia',
   meta: 'Configurações gerais'

@@ -39,6 +39,7 @@ let draft = null; // { id|null, name, effectiveFrom, items[] } — rascunho em e
 let draftSnap = '';
 let draftUid = null;
 let detailId = null; // cenário aberto na prévia
+let lastResult = null; // { setupId, lines[] } — resumo da última aplicação, mostrado no detalhe
 
 // ---------- helpers ----------
 
@@ -490,6 +491,12 @@ function renderDetail(body) {
   body.appendChild(head);
   body.appendChild(el('p', 'plan-hint', `Vale a partir de ${fmtDay(setup.effectiveFrom)} · ${setup.items.length} mudança(s)`));
 
+  if (lastResult && lastResult.setupId === setup.id) {
+    const res = el('div', 'ft-result');
+    res.appendChild(el('strong', undefined, 'Resultado da última aplicação'));
+    lastResult.lines.forEach(l => res.appendChild(el('p', 'plan-hint ft-line', l)));
+    body.appendChild(res);
+  }
   preview.warnings.forEach(w => body.appendChild(note(`⚠️ ${w}`, true)));
 
   orderItemsForApply(setup.items).forEach(item => {
@@ -563,6 +570,9 @@ async function onApply(setupId) {
   lines.push(out.stopped
     ? 'O app parou aqui. Resolva o que está acima e toque em Aplicar de novo.'
     : 'Pronto! Agora abra o Planejador e refaça o plano dos grupos que mudaram.');
-  await showAppAlert(lines.join('\n'));
+  lastResult = { setupId, lines };
+  await showAppAlert(out.stopped
+    ? 'O app parou antes de terminar. O resumo está na tela — resolva o que apareceu e toque em Aplicar de novo.'
+    : 'Pronto! O resumo está na tela. Agora abra o Planejador e refaça o plano dos grupos que mudaram.');
   if (mounted) renderAll();
 }
