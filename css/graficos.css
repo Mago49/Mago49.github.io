@@ -3036,3 +3036,33 @@ button.pu-why-row { cursor: pointer; }
 .plan-group-indiv-warn { color: #b45309; }
 .cal-badge-zero { background: #dcfce7; color: #166534; }
 .cal-badge-pred { background: #ede9fe; color: #5b21b6; }
+
+/* (Sub-entrega 48) 🔮 Futuro — cenários agendados de grupos e rotinas */
+.ft-body { display: flex; flex-direction: column; gap: 0.7rem; }
+.ft-subtitle { margin: 0; font-size: 1.05rem; }
+.ft-warn { color: #b45309; }
+.ft-card, .ft-item { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.7rem 0.8rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.ft-card-head, .ft-item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.ft-card-title, .ft-item-title { font-size: 1rem; }
+.ft-badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: #e2e8f0; color: #334155; }
+.ft-badge-done { background: #dcfce7; color: #166534; }
+.ft-badge-warn { background: #fef3c7; color: #92400e; }
+.ft-badge-due { background: #dbeafe; color: #1e40af; }
+.ft-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ft-actions button, .ft-btn { min-height: 44px; }
+.ft-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.6rem 0.8rem; border-radius: 12px; background: #dbeafe; border: 1px solid #93c5fd; }
+.ft-banner-text { flex: 1 1 12rem; font-weight: 600; }
+.ft-items { display: flex; flex-direction: column; gap: 0.6rem; }
+.ft-x { min-width: 44px; min-height: 44px; }
+.ft-line { margin: 0; }
+.ft-picker { display: flex; flex-direction: column; gap: 0.4rem; }
+.ft-picker .plan-input { min-height: 44px; }
+.ft-picker-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ft-counter { flex: 1 1 6rem; }
+.ft-picker-list { max-height: 16rem; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.ft-pick { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0 0.7rem; border-bottom: 1px solid #f1f5f9; }
+.ft-pick:last-child { border-bottom: 0; }
+.ft-pick input { width: 20px; height: 20px; }
+.ft-pick-name { flex: 1; font-weight: 600; }
+.ft-pick-tag { white-space: nowrap; }
+.ft-result { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem 0.8rem; border-radius: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; }
