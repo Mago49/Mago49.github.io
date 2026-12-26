@@ -2043,22 +2043,36 @@ function buildPhaseControls(p) {
         suggestNote.textContent = 'Escolha uma segunda-feira (hoje ou passada) pra o sistema sugerir o Saldo e o Rollover Inicial.';
         return;
       }
+      // (47c) Já existe fase nessa data? Removida = a nova toma o lugar dela.
+      const chosenKey = toLocalDateString(chosen);
+      const phaseIdx = (p.balancePhases || []).findIndex(ph => toLocalDateString(new Date(ph.date)) === chosenKey);
+      let phaseNote = '';
+      if (phaseIdx !== -1) {
+        const ph = p.balancePhases[phaseIdx];
+        phaseNote = ph.removed === true
+          ? ` ♻️ A Fase ${phaseIdx + 2} dessa data está removida (Saldo ${formatCurrency(ph.initialBalance)} · Rollover ${formatCurrency(ph.initialRollover)}). Ao confirmar, esta fase nova toma o lugar dela e continua sendo a Fase ${phaseIdx + 2}.`
+          : ` ⚠ Já existe a Fase ${phaseIdx + 2} ATIVA começando nessa data. Pra trocar, use Remover nela e inicie de novo.`;
+      }
       const edge = new Date(chosen.getTime() - 1);
       // Semana anterior nunca fechada (ex.: antes da 1ª atividade da plataforma):
       // o Saldo ao vivo nunca contou o bônus dela, então sugerir somaria algo
       // que não existe. Nesse caso o valor real é digitado, como sempre foi.
       if (!isCurrentWeekClosed(p, edge)) {
         const ws = getWeekStart(edge);
-        suggestNote.textContent = `A semana anterior (${ws.toLocaleDateString('pt-BR')} a ${getWeekEnd(ws).toLocaleDateString('pt-BR')}) não está fechada nesta plataforma — o sistema não sugere com segurança. Digite o Saldo e o Rollover reais.`;
+        suggestNote.textContent = `A semana anterior (${ws.toLocaleDateString('pt-BR')} a ${getWeekEnd(ws).toLocaleDateString('pt-BR')}) não está fechada nesta plataforma — o sistema não sugere com segurança. Digite o Saldo e o Rollover reais.${phaseNote}`;
         return;
       }
       const rawBalance = computeLiveBalanceRaw(p, edge, phaseCtx);
+      const negative = rawBalance < -0.005;
       const balance = roundMoney(Math.max(0, rawBalance));
       const rollover = roundMoney(computeRolloverAt(p, edge, phaseCtx));
-      if (!balanceTouched) initialBalanceInput.value = balance.toFixed(2);
+      // Saldo negativo no sistema = histórico incompleto: NÃO preenche 0,00 (dá pra
+      // confirmar sem perceber) — o campo fica vazio e o valor real é digitado.
+      if (!balanceTouched) initialBalanceInput.value = negative ? '' : balance.toFixed(2);
       if (!rolloverTouched) initialRolloverInput.value = rollover.toFixed(2);
-      suggestNote.textContent = `Sugestão do sistema para ${chosen.toLocaleDateString('pt-BR')} 00:00 (fim do domingo anterior): Saldo ${formatCurrency(balance)} · Rollover ${formatCurrency(rollover)}. Confira com a plataforma e ajuste se precisar.`
-        + (rawBalance < 0 ? ' ⚠ O Saldo do sistema está negativo (falta lançamento nessa fase) — confira antes de confirmar.' : '');
+      suggestNote.textContent = negative
+        ? `Sugestão do sistema para ${chosen.toLocaleDateString('pt-BR')} 00:00: Rollover ${formatCurrency(rollover)}. ⚠ O Saldo do sistema está negativo (falta lançamento nessa fase), então não dá pra sugerir: digite o Saldo real da plataforma.${phaseNote}`
+        : `Sugestão do sistema para ${chosen.toLocaleDateString('pt-BR')} 00:00 (fim do domingo anterior): Saldo ${formatCurrency(balance)} · Rollover ${formatCurrency(rollover)}. Confira com a plataforma e ajuste se precisar.${phaseNote}`;
     };
     dateInput.addEventListener('change', applySuggestion);
     applySuggestion();
@@ -2110,7 +2124,22 @@ function buildPhaseControls(p) {
           `com Saldo Inicial de ${formatCurrency(initialBalance)} e Rollover Inicial de ${formatCurrency(initialRollover)}? ` +
           `Tudo registrado ANTES desse instante continua contando na fase que está fechando (guardada pra ` +
           `sempre em "Fases do Saldo"); a partir dele, conta na fase nova.`;
-      const ok = await showAppConfirm(confirmText);
+      // (47c) Efeito ao vivo ANTES de gravar (simulado numa cópia): Saldo e Rollover de hoje.
+      const chosenKeyNow = toLocalDateString(chosenDate);
+      const replacedIdx = existingPhases.findIndex(ph => toLocalDateString(new Date(ph.date)) === chosenKeyNow && ph.removed === true);
+      let impactText = '';
+      try {
+        const nowD = new Date();
+        const ctxNow = resolveCtxForPlatform(p);
+        const sim = JSON.parse(JSON.stringify(p));
+        if (startNewPhase(sim, chosenDate, initialBalance, initialRollover, nowD).ok) {
+          impactText = ` Efeito ao vivo: Saldo ${formatCurrency(computeLiveBalance(p, nowD, ctxNow))} → ${formatCurrency(computeLiveBalance(sim, nowD, ctxNow))} · Rollover ${formatCurrency(computeRolloverLive(p, nowD, ctxNow))} → ${formatCurrency(computeRolloverLive(sim, nowD, ctxNow))}.`;
+        }
+      } catch (err) {
+        console.error('Não foi possível simular o efeito da nova fase:', err);
+      }
+      const replaceText = replacedIdx !== -1 ? ` Ela substitui a Fase ${replacedIdx + 2} removida dessa data (continua sendo a Fase ${replacedIdx + 2}).` : '';
+      const ok = await showAppConfirm(confirmText + replaceText + impactText);
       if (!ok) return;
 
       const result = startNewPhase(p, chosenDate, initialBalance, initialRollover);
@@ -2118,7 +2147,7 @@ function buildPhaseControls(p) {
         const reasons = {
           'not-monday': 'a data escolhida não é uma segunda-feira.',
           'future': 'a data escolhida é futura.',
-          'duplicate': 'já existe uma fase começando nessa data.'
+          'duplicate': 'já existe uma fase ATIVA começando nessa data — use Remover nela e inicie de novo.'
         };
         await showAppAlert(`Não foi possível abrir a fase: ${reasons[result.reason] || 'dados inválidos.'}`);
         return;
@@ -2248,6 +2277,14 @@ function buildPhaseCard(phase, platformId, p) {
     const when = phase.removedAt ? new Date(phase.removedAt).toLocaleDateString('pt-BR') : '';
     removedNote.textContent = `🗑 Removida${when ? ` em ${when}` : ''}. Valores iniciais guardados: Saldo ${formatCurrency(phase.initialBalance)} · Rollover ${formatCurrency(phase.initialRollover)}. Ela continua valendo no cálculo — o Saldo e o Rollover ao vivo não mudam.`;
     card.appendChild(removedNote);
+  }
+  // (47c) Fase que substituiu uma removida: guarda a observação dos valores antigos.
+  if (Array.isArray(phase.previous) && phase.previous.length) {
+    const prev = phase.previous[phase.previous.length - 1];
+    const prevNote = document.createElement('p');
+    prevNote.className = 'finance-close-week-note';
+    prevNote.textContent = `♻️ Substituiu uma fase removida desta data (valores antigos: Saldo ${formatCurrency(prev.initialBalance)} · Rollover ${formatCurrency(prev.initialRollover)}).`;
+    card.appendChild(prevNote);
   }
 
   if (isExpanded) {

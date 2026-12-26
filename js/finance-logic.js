@@ -337,8 +337,11 @@ export function startNewPhase(platform, date = new Date(), initialBalance = 0, i
   }
 
   if (!platform.balancePhases) platform.balancePhases = [];
-  const duplicate = platform.balancePhases.some(ph => toLocalDateString(new Date(ph.date)) === chosenKey);
-  if (duplicate) {
+  // (47c) Fase ATIVA na mesma data continua recusada. Fase ARQUIVADA (removida)
+  // na mesma data é SUBSTITUÍDA no mesmo lugar da lista: a nova passa a ser
+  // aquela mesma fase (ex.: a Fase 2), e os valores antigos viram observação.
+  const dupIdx = platform.balancePhases.findIndex(ph => toLocalDateString(new Date(ph.date)) === chosenKey);
+  if (dupIdx !== -1 && platform.balancePhases[dupIdx].removed !== true) {
     return { ok: false, reason: 'duplicate' };
   }
 
@@ -350,6 +353,20 @@ export function startNewPhase(platform, date = new Date(), initialBalance = 0, i
     initialBalance: safeInitialBalance,
     initialRollover: safeInitialRollover
   };
+  if (dupIdx !== -1) {
+    const old = platform.balancePhases[dupIdx];
+    entry.previous = [
+      ...(Array.isArray(old.previous) ? old.previous : []),
+      {
+        initialBalance: r2(Number(old.initialBalance) || 0),
+        initialRollover: r2(Number(old.initialRollover) || 0),
+        removedAt: typeof old.removedAt === 'string' ? old.removedAt : '',
+        replacedAt: entry.createdAt
+      }
+    ].slice(-5);
+    platform.balancePhases[dupIdx] = entry; // mesma posição: a lista não encolhe nem a numeração anda
+    return { ok: true, entry, replaced: true };
+  }
   platform.balancePhases.push(entry);
   platform.balancePhases.sort((a, b) => new Date(a.date) - new Date(b.date));
   return { ok: true, entry };
@@ -799,6 +816,8 @@ export function computePhaseHistory(platform, refDate = new Date(), ctx = {}) {
       // (47b) fase arquivada: continua valendo no cálculo, só aparece como removida.
       removed: i > 0 && phases[i - 1].removed === true,
       removedAt: i > 0 && phases[i - 1].removed === true ? String(phases[i - 1].removedAt || '') : '',
+      // (47c) valores antigos de fase removida que esta substituiu (observação).
+      previous: i > 0 && Array.isArray(phases[i - 1].previous) ? phases[i - 1].previous : [],
       deposit: r2(deposit),
       withdrawal: r2(withdrawal),
       difference: r2(withdrawal - deposit),
