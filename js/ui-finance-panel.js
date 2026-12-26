@@ -203,7 +203,7 @@ import {
   updateClosedWeek, deleteClosedWeek, addHistoricalWeek, setClosedWeekRealBonus,
   computePlatformTotals, computeOverallTotalsPeriod, computeLiveBalance, computeRolloverLive,
   computeLiveBalanceRaw, computeRolloverAt, // (47) sugestão de Saldo/Rollover Inicial da nova fase
-  computePhaseHistory, startNewPhase, removePhaseByNumber, roundMoney,
+  computePhaseHistory, startNewPhase, archivePhaseByNumber, restorePhaseByNumber, roundMoney,
   sumRolloverAdjustments, sumRolloverIncreases
 } from './finance-logic.js';
 import {
@@ -2166,16 +2166,16 @@ function buildPhaseControls(p) {
 
 function buildPhaseCard(phase, platformId, p) {
   const card = document.createElement('div');
-  card.className = 'finance-week-card' + (phase.isCurrent ? ' finance-total-card' : '');
+  card.className = 'finance-week-card' + (phase.isCurrent ? ' finance-total-card' : '') + (phase.removed ? ' finance-week-card-removed' : '');
   const key = `${platformId}::${phase.phaseNumber}`;
-  const isExpanded = isPhaseExpanded(key, phase.isCurrent);
+  const isExpanded = isPhaseExpanded(key, phase.isCurrent && !phase.removed); // (47b) arquivada nasce recolhida
 
   const header = document.createElement('div');
   header.className = 'finance-week-card-header';
   const startLabel = phase.startDate ? formatDateTimePt(phase.startDate) : 'início';
   const endLabel = phase.endDate ? formatDateTimePt(phase.endDate) : 'agora (atual)';
   const rangeSpan = document.createElement('span');
-  rangeSpan.textContent = `Fase ${phase.phaseNumber}: ${startLabel} – ${endLabel}`;
+  rangeSpan.textContent = `Fase ${phase.phaseNumber}: ${startLabel} – ${endLabel}${phase.removed ? ' · 🗑 removida' : ''}`;
   const toggleBtn = document.createElement('button');
   toggleBtn.type = 'button';
   toggleBtn.className = 'bet-manage-btn';
@@ -2191,34 +2191,64 @@ function buildPhaseCard(phase, platformId, p) {
   phaseBtnGroup.appendChild(toggleBtn);
 
   // Fase 1 não tem fronteira própria (começa no início) — não removível.
+  // (47b) "Remover" = ARQUIVAR: a fronteira e os valores iniciais ficam como
+  // estão, então o Saldo e o Rollover ao vivo NÃO mudam nunca. Nada encolhe
+  // (sem allowShrink) e a numeração das fases não anda.
   if (phase.phaseNumber >= 2) {
-    const removePhaseBtn = document.createElement('button');
-    removePhaseBtn.type = 'button';
-    removePhaseBtn.className = 'history-delete-btn';
-    removePhaseBtn.textContent = 'Remover';
-    removePhaseBtn.addEventListener('click', async () => {
-      const platform = state.platforms.find(pp => pp.id === platformId);
-      if (!platform) return;
-      const ok = await showAppConfirm(
-        `Remover a Fase ${phase.phaseNumber} (começa em ${startLabel})? Ela se junta de volta à fase anterior e o Saldo/Rollover Inicial dela é descartado. Nenhum depósito, saque, aposta ou semana fechada é apagado.`
-      );
-      if (!ok) return;
-      const removed = removePhaseByNumber(platform, phase.phaseNumber);
-      if (!removed) return;
-      savePlatform(state.currentUid, platform, { allowShrink: ['balancePhases'] });
-      clearOverridesForPlatform(phaseExpandedOverrides, platformId);
-      openRowId = platformId;
-      refreshRow(platformId);
-      rebuildPhaseSelectOptions();
-      renderFinanceList();
-    });
-    phaseBtnGroup.appendChild(removePhaseBtn);
+    if (phase.removed) {
+      const restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'bet-manage-btn';
+      restoreBtn.textContent = 'Mostrar de novo';
+      restoreBtn.addEventListener('click', () => {
+        const platform = state.platforms.find(pp => pp.id === platformId);
+        if (!platform) return;
+        if (!restorePhaseByNumber(platform, phase.phaseNumber)) return;
+        savePlatform(state.currentUid, platform);
+        clearOverridesForPlatform(phaseExpandedOverrides, platformId);
+        openRowId = platformId;
+        refreshRow(platformId);
+        rebuildPhaseSelectOptions();
+        renderFinanceList();
+      });
+      phaseBtnGroup.appendChild(restoreBtn);
+    } else {
+      const removePhaseBtn = document.createElement('button');
+      removePhaseBtn.type = 'button';
+      removePhaseBtn.className = 'history-delete-btn';
+      removePhaseBtn.textContent = 'Remover';
+      removePhaseBtn.addEventListener('click', async () => {
+        const platform = state.platforms.find(pp => pp.id === platformId);
+        if (!platform) return;
+        const ok = await showAppConfirm(
+          `Remover a Fase ${phase.phaseNumber} (começa em ${startLabel})? O Saldo e o Rollover ao vivo NÃO mudam: a fase só fica marcada como removida, e os valores iniciais dela (Saldo ${formatCurrency(phase.initialBalance)} · Rollover ${formatCurrency(phase.initialRollover)}) continuam guardados e valendo no cálculo. Nenhum depósito, saque, aposta ou semana fechada é apagado.`
+        );
+        if (!ok) return;
+        if (!archivePhaseByNumber(platform, phase.phaseNumber)) return;
+        savePlatform(state.currentUid, platform);
+        clearOverridesForPlatform(phaseExpandedOverrides, platformId);
+        openRowId = platformId;
+        refreshRow(platformId);
+        rebuildPhaseSelectOptions();
+        renderFinanceList();
+      });
+      phaseBtnGroup.appendChild(removePhaseBtn);
+    }
   }
 
   header.appendChild(rangeSpan);
   header.appendChild(phaseBtnGroup);
 
   card.appendChild(header);
+
+  // (47b) Observação da fase arquivada.
+  if (phase.removed) {
+    const removedNote = document.createElement('p');
+    removedNote.className = 'finance-close-week-note';
+    const when = phase.removedAt ? new Date(phase.removedAt).toLocaleDateString('pt-BR') : '';
+    removedNote.textContent = `🗑 Removida${when ? ` em ${when}` : ''}. Valores iniciais guardados: Saldo ${formatCurrency(phase.initialBalance)} · Rollover ${formatCurrency(phase.initialRollover)}. Ela continua valendo no cálculo — o Saldo e o Rollover ao vivo não mudam.`;
+    card.appendChild(removedNote);
+  }
 
   if (isExpanded) {
     const stats = document.createElement('div');

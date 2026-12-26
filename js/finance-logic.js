@@ -355,6 +355,9 @@ export function startNewPhase(platform, date = new Date(), initialBalance = 0, i
   return { ok: true, entry };
 }
 
+// (47b) A TELA NÃO USA MAIS esta função: apagar a fronteira muda o Saldo e o
+// Rollover ao vivo (as semanas passam a contar de novo e o Saldo Inicial some).
+// "Remover" na tela virou ARQUIVAR — ver archivePhaseByNumber abaixo.
 // Remove a fase de número `phaseNumber` (>= 2; a Fase 1 não tem fronteira
 // pra remover). Fase N corresponde à fronteira balancePhases[N - 2] — a
 // fase removida se junta de volta com a anterior e o Saldo/Rollover
@@ -375,6 +378,34 @@ export function removePhaseByNumber(platform, phaseNumber) {
 export function removeLastPhase(platform) {
   if (!platform.balancePhases || platform.balancePhases.length === 0) return null;
   return platform.balancePhases.pop();
+}
+
+// (47b) ARQUIVAR (o "Remover" da tela). A fronteira e os valores iniciais
+// continuam EXATAMENTE como estão — por isso o Saldo e o Rollover ao vivo
+// nunca mudam. A fase só recebe a marca `removed` (+ `removedAt`) e a tela a
+// mostra como removida, com a observação dos valores iniciais guardados.
+// A lista NÃO encolhe (sem allowShrink) e a numeração das fases não anda.
+// Retorna a fronteira marcada, ou null (Fase 1 / número inexistente).
+export function archivePhaseByNumber(platform, phaseNumber, refDate = new Date()) {
+  const phases = platform.balancePhases || [];
+  const idx = Number(phaseNumber) - 2;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= phases.length) return null;
+  const ph = phases[idx];
+  if (ph.removed === true) return ph; // já arquivada — nada muda
+  ph.removed = true;
+  ph.removedAt = new Date(refDate).toISOString();
+  return ph;
+}
+
+// (47b) Desfaz só a marca (o cálculo nunca mudou, então nada recalcula).
+export function restorePhaseByNumber(platform, phaseNumber) {
+  const phases = platform.balancePhases || [];
+  const idx = Number(phaseNumber) - 2;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= phases.length) return null;
+  const ph = phases[idx];
+  delete ph.removed;
+  delete ph.removedAt;
+  return ph;
 }
 
 // SALDO (Balance) AO VIVO de uma plataforma — sempre da FASE ATUAL:
@@ -765,6 +796,9 @@ export function computePhaseHistory(platform, refDate = new Date(), ctx = {}) {
       isCurrent,
       initialBalance: r2(initialBalance),
       initialRollover: r2(initialRollover),
+      // (47b) fase arquivada: continua valendo no cálculo, só aparece como removida.
+      removed: i > 0 && phases[i - 1].removed === true,
+      removedAt: i > 0 && phases[i - 1].removed === true ? String(phases[i - 1].removedAt || '') : '',
       deposit: r2(deposit),
       withdrawal: r2(withdrawal),
       difference: r2(withdrawal - deposit),
