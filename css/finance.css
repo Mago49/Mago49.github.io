@@ -321,3 +321,6 @@
 .finance-stat-value.finance-abat { color: #b45309; }
 /* (Sub-entrega 38) ⬆️ Aumento de rollover */
 .finance-stat-value.finance-aum { color: #15803d; }
+
+/* (Sub-entrega 47b) fase arquivada ("removida"): continua valendo no cálculo */
+.finance-week-card-removed { opacity: 0.72; border-style: dashed; }
