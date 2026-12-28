@@ -359,6 +359,81 @@ export function savePlatform(uid, platform, options = {}) {
   return true;
 }
 
+// (Sub-entrega 49 — lote do Total Apostado) Igual ao savePlatform, mas ESPERA o
+// banco confirmar: Promise<{ok:true} | {ok:false, error, uncertain?}>, nunca
+// lança. O savePlatform acima continua exatamente como está (ele devolve na
+// hora e deixa o commit correr em segundo plano) — esta função é só pra quem
+// precisa saber, plataforma por plataforma, se gravou de verdade.
+//   - Falha CERTA (servidor recusou / erro): `rev` volta ao que era e o
+//     baseline NÃO é atualizado — quem chamou desfaz a alteração em memória.
+//   - permission-denied: trava as próximas gravações (igual ao savePlatform).
+//   - options.timeoutMs: se o banco não responder nesse prazo, devolve
+//     { ok:false, uncertain:true } SEM desfazer o `rev` (a gravação ainda pode
+//     chegar); se ela falhar depois, o `rev` volta sozinho.
+export async function savePlatformConfirmed(uid, platform, options = {}) {
+  if (!uid) return { ok: false, error: 'Nenhum usuário logado.' };
+
+  if (writesLocked) {
+    showStaleDataBanner();
+    return { ok: false, error: 'Os dados mudaram em outro aparelho ou aba. Recarregue a página.' };
+  }
+
+  const check = checkPlatformBeforeSave(platform, options.allowShrink);
+  if (!check.ok) {
+    console.error('Gravação da plataforma BLOQUEADA por segurança:', check.reason, platform && platform.name);
+    return { ok: false, error: `Gravação bloqueada por segurança (${check.reason}). Nada foi alterado no banco de dados.` };
+  }
+
+  const previousRev = Number(platform.rev) || 0;
+  const sentRev = previousRev + 1;
+  platform.rev = sentRev;
+
+  let commitPromise;
+  try {
+    const colRef = collection(db, 'users', uid, 'platforms');
+    const batch = writeBatch(db);
+    batch.set(doc(colRef, platform.id), platform);
+    commitPromise = batch.commit();
+  } catch (err) {
+    platform.rev = previousRev;
+    console.error('Gravação da plataforma recusada pelo banco (dado inválido) — nada foi enviado:', err, platform.name);
+    return { ok: false, error: 'Um dado desta plataforma foi recusado pelo banco. Nada foi alterado no banco de dados.' };
+  }
+
+  const onFailure = (err) => {
+    console.error('Erro ao salvar no Firebase (confirmado):', err);
+    if (err && err.code === 'permission-denied') {
+      writesLocked = true;
+      showStaleDataBanner();
+      return 'O banco recusou a gravação (os dados mudaram em outro aparelho ou aba). Recarregue a página.';
+    }
+    if (platform.rev === sentRev) platform.rev = previousRev;
+    return 'Não foi possível salvar no banco de dados. Verifique a internet.';
+  };
+
+  const timeoutMs = Number(options.timeoutMs) || 0;
+  if (timeoutMs > 0) {
+    let timer;
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), timeoutMs); });
+    const winner = await Promise.race([commitPromise.then(() => 'ok', err => ({ err })), timeout]);
+    clearTimeout(timer);
+    if (winner === 'timeout') {
+      commitPromise.catch(onFailure); // se falhar depois, o rev volta sozinho
+      return { ok: false, uncertain: true, error: 'O banco não respondeu a tempo (internet lenta ou sem conexão).' };
+    }
+    if (winner !== 'ok') return { ok: false, error: onFailure(winner.err) };
+  } else {
+    try {
+      await commitPromise;
+    } catch (err) {
+      return { ok: false, error: onFailure(err) };
+    }
+  }
+
+  recordBaseline(platform);
+  return { ok: true };
+}
+
 // (Sub-entrega D) Devolve Promise<{ok:true} | {ok:false, error}> e nunca
 // lança. Antes a tela tirava a plataforma da lista sem esperar: se a
 // exclusão falhasse, ela sumia da tela mas continuava no banco e voltava

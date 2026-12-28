@@ -39,6 +39,7 @@
 import { state } from './state.js';
 import { formatCurrency, showAppAlert, showAppConfirm } from './utils.js';
 import { savePlatform } from './platforms-store.js';
+import { mountWagerBatch, unmountWagerBatch, isWagerBatchBusy } from './ui-wager-batch.js'; // (Sub-entrega 49) lote
 import { toLocalDateTimeString } from './finance-logic.js';
 import { getCurrentVipTemplateId, recordLevelChange, BET_MINIMUM_BY_LEVEL, getVipChangeDate } from './cycle-logic.js';
 import { askVipChangeTiming, describeVipChangeDay } from './ui-vip-change.js'; // (Sub-entrega 12)
@@ -138,6 +139,7 @@ function renderSkeleton() {
         </div>
       </div>
       <div id="wagerSummary" class="analise-cards"></div>
+      <div id="wagerBatchRoot"></div>
       <div id="wagerReqStatus" class="app-hidden">
         <p id="wagerReqStatusText" class="graficos-note"></p>
         <button type="button" id="wagerReqRetry" class="bet-manage-btn app-hidden" style="margin:0.5rem 1.1rem 0.9rem;">Tentar de novo</button>
@@ -181,6 +183,11 @@ function renderSkeleton() {
       renderTables();
     });
   }
+
+  // (Sub-entrega 49) Atualizar em lote: seção própria (ui-wager-batch.js).
+  mountWagerBatch(rootEl.querySelector('#wagerBatchRoot'), {
+    onDone: () => { if (mounted) renderList(); }
+  });
 }
 
 // ---------- (Sub-entrega 4) carga das tabelas ----------
@@ -638,6 +645,7 @@ async function onRemoveTable(key, label, btn) {
 
 async function onSaveAnchor(platformId, dtInput, valInput, btn) {
   if (busy) return;
+  if (isWagerBatchBusy()) { await showAppAlert('Há um lote de referências em andamento. Espere terminar.'); return; } // (49)
   busy = true;
   btn.disabled = true;
   let saved = false;
@@ -688,6 +696,7 @@ async function onSaveAnchor(platformId, dtInput, valInput, btn) {
 
 async function onDeleteAnchor(platformId, anchorId, btn) {
   if (busy) return;
+  if (isWagerBatchBusy()) { await showAppAlert('Há um lote de referências em andamento. Espere terminar.'); return; } // (49)
   busy = true;
   btn.disabled = true;
   let removedOk = false;
@@ -735,6 +744,7 @@ async function onDeleteAnchor(platformId, anchorId, btn) {
 // (Sub-entrega 4) Promoção — mesmo caminho do Salvar da Edição.
 async function onPromote(platformId, targetLevel, btn) {
   if (busy) return;
+  if (isWagerBatchBusy()) { await showAppAlert('Há um lote de referências em andamento. Espere terminar.'); return; } // (49)
   busy = true;
   btn.disabled = true;
   let promoted = false;
@@ -823,6 +833,7 @@ export function refreshTotalApostado() {
 
 export function unmountTotalApostado() {
   reqLoadToken++; // descarta leitura das tabelas ainda em andamento
+  unmountWagerBatch(); // (49) o lote em andamento (se houver) segue até o fim
   mounted = false;
   rootEl = null;
   busy = false;
