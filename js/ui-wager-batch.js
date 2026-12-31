@@ -103,11 +103,13 @@ function renderAll() {
     const ta = el('textarea', 'plan-input wb-text');
     ta.rows = 10;
     ta.placeholder = 'A73: 12.345,67\nEE44: 8.100,00\nFXX: 23.456,10';
+    const fmtHint = el('p', 'plan-hint', 'Formato: NOME: valor. Também aceita NOME valor, NOME;valor, NOME = valor e “R$” antes do número. O modelo já vem com os totais atuais — mude só o que precisa; as linhas iguais ao total atual não gravam nada.');
     ta.value = textValue;
     ta.disabled = running;
     ta.setAttribute('aria-label', 'Plataformas e totais apostados');
     ta.addEventListener('input', () => { textValue = ta.value; plan = null; renderPreview(); });
     panel.appendChild(ta);
+    panel.appendChild(fmtHint);
 
     const tools = el('div', 'wb-actions');
     const fill = el('button', 'bet-manage-btn plan-btn-inline', 'Preencher com todas as plataformas');
@@ -118,7 +120,7 @@ function renderAll() {
         const ok = await showAppConfirm('Isso troca o texto atual pela lista de todas as plataformas. Continuar?');
         if (!ok) return;
       }
-      textValue = buildWagerBatchTemplate(state.platforms || []);
+      textValue = buildWagerBatchTemplate(state.platforms || [], new Date());
       plan = null;
       renderAll();
     });
@@ -169,14 +171,14 @@ function renderPreview() {
 
   const c = plan.counts;
   box.appendChild(el('p', 'wb-summary',
-    `${c.ok + c.warn} a gravar (${c.warn} com aviso) · ${c.error} com erro (não gravam) · ${c.skip} sem valor · ${plan.untouched.length} plataforma(s) fora do texto (não mudam)`));
+    `${c.ok + c.warn} a gravar (${c.warn} com aviso) · ${c.error} com erro (não gravam) · ${c.skip} sem mudança ou sem valor · ${plan.untouched.length} fora do texto (não mudam)`));
   if (plan.untouched.length) {
     box.appendChild(el('p', 'plan-hint', `Fora do texto: ${plan.untouched.slice(0, 12).join(', ')}${plan.untouched.length > 12 ? `… (+${plan.untouched.length - 12})` : ''}`));
   }
 
   const list = el('div', 'wb-list');
   const icon = { ok: '✅', warn: '⚠️', error: '❌', skip: '➖' };
-  plan.items.forEach(item => {
+  plan.items.filter(item => item.status !== 'skip').forEach(item => { // sem mudança/sem valor: só na contagem
     const row = el('div', `wb-row wb-${item.status}`);
     const head = el('div', 'wb-row-head');
     head.appendChild(el('strong', 'wb-name', `${icon[item.status] || ''} ${item.name || `linha ${item.lineNo}`}`));

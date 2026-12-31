@@ -44,11 +44,21 @@ export function normalizeName(s) {
 
 const money = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-/** Modelo pra preencher: "NOME: " em cada linha, em ordem alfabética. */
-export function buildWagerBatchTemplate(platforms) {
+const moneyText = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Modelo pra preencher: "NOME: valor" em ordem alfabética, já com o TOTAL ATUAL
+ * de cada plataforma que tem referência (quem nunca teve referência fica só
+ * com "NOME: " pra digitar). Linha deixada como veio = sem mudança: não vira
+ * referência nova (ver planWagerBatch).
+ */
+export function buildWagerBatchTemplate(platforms, refDate = new Date()) {
   return [...(platforms || [])]
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR', { numeric: true }))
-    .map(p => `${p.name}: `)
+    .map(p => {
+      const hasRef = getSortedAnchors(p).length > 0;
+      return `${p.name}: ${hasRef ? moneyText(computeWagerTotal(p, refDate).total) : ''}`;
+    })
     .join('\n');
 }
 
@@ -116,6 +126,15 @@ export function planWagerBatch(platforms, text, localDateTime, refDate = new Dat
     item.next = nxt.total;
     item.diff = Math.round((nxt.total - cur.total) * 100) / 100;
     item.status = 'ok';
+
+    // Valor igual ao total que o sistema já calcula (linha do modelo que você não
+    // mexeu): não cria referência nova. Só vale pra quem JÁ tem referência.
+    if (getSortedAnchors(platform).length > 0 && !built.supersededBy && Math.abs(item.diff) < 0.005) {
+      item.status = 'skip';
+      item.entry = null;
+      item.messages.push('Igual ao total atual — sem mudança, não precisa de nova referência.');
+      return;
+    }
 
     if (built.supersededBy) {
       item.status = 'warn';
