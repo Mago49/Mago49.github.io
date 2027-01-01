@@ -156,7 +156,7 @@ import { getCycleStart } from './cycle-logic.js';
 // computeEmissionDates em cycle-logic.js).
 export const EMISSION_CYCLE_DAYS = Object.freeze([2, 3, 7, 15, 30]);
 
-export const PLAN_MAX_DAYS = 120;
+export const PLAN_MAX_DAYS = 200;            // limite de dias no calendário do planejador
 export const PLAN_MIN_SPINS = 10;            // giros mínimos do valor principal do dia
 export const PLAN_BUY_MAX_SHARE = 0.6;       // compra de bônus: até 60% do dia
 export const PLAN_TARGET_MAX_C = 100000000;  // R$ 1.000.000,00 — teto defensivo
