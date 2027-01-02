@@ -3179,3 +3179,17 @@ button.pu-why-row { cursor: pointer; }
 .plan-ov-group .plan-ov-row-bad .plan-ov-val { color: inherit; }
 .plan-ov-group .plan-ov-over { color: #b91c1c; }
 .plan-ov-zero { min-height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; color: #1d4ed8; font: inherit; font-weight: 600; text-align: right; cursor: pointer; }
+
+/* =====================================================================
+   (Calendário — Sub-entrega 54) FILTRO NO DETALHE DO DIA
+   ===================================================================== */
+.cal-day-body { display: flex; flex-direction: column; gap: 0.6rem; }
+.cal-day-types .plan-chip { min-height: 44px; }
+.cal-day-routine { width: 100%; min-height: 44px; box-sizing: border-box; }
+.cal-day-left { margin: 0; font-size: 0.86rem; font-weight: 700; color: #1e3a8a; }
+.cal-day-chip-warn { background: #ffedd5; color: #c2410c; }
+.cal-day-ok > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.cal-day-ok > summary::-webkit-details-marker { display: none; }
+.cal-day-ok > summary::before { content: '▸'; margin-right: 0.45rem; color: #64748b; }
+.cal-day-ok[open] > summary::before { content: '▾'; }
+.cal-day-ok .cal-pf + .cal-pf { margin-top: 0.6rem; }
