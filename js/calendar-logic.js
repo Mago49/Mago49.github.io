@@ -464,29 +464,114 @@ export function buildDayPlatforms(d, opts = {}) {
     if (x.restDay || (upcoming && !x.plan)) x.betRoutines = [];
     x.noPlan = !x.plan && !covered && !upcoming && x.betRoutines.length > 0 && x.platformId !== '_';
     x.noPlanReason = !x.noPlan ? null : (!range ? 'none' : 'ended');
-    // Com plano no dia, a meta é a do plano (a rotina de aposta só vira selo).
-    const betCounts = x.noPlan;
-    const rts = betCounts ? [...x.betRoutines, ...x.routines] : x.routines;
-    if (d.isFuture) {
-      x.attention = x.noPlan;
-    } else if (d.isToday) {
-      x.attention = (!!x.plan && x.plan.status === 'today')
-        || rts.some(it => it.status === 'pending' || PROBLEM_RT.has(it.status))
-        || (!!x.forbidden && x.forbidden.broken);
-    } else {
-      x.attention = (!!x.plan && (x.plan.status === 'miss' || x.plan.status === 'partial'))
-        || x.routines.some(it => PROBLEM_RT.has(it.status))
-        || (!!x.forbidden && x.forbidden.broken);
-    }
+    x.attention = rowAttention(x, d);
   });
   // Sem nada no dia (ex.: só a rotina de aposta de um plano que ainda não começou): fora da lista.
   const hasSomething = x => !!x.plan || x.offPlanC > 0 || x.deposits.length > 0 || x.betRoutines.length > 0
     || x.routines.length > 0 || x.emission || !!x.forbidden || x.restDay || !!x.ignored;
-  return out.filter(hasSomething).sort((a, b) => {
-    if (a.attention !== b.attention) return a.attention ? -1 : 1;
-    if ((a.platformId === '_') !== (b.platformId === '_')) return a.platformId === '_' ? 1 : -1;
-    return a.name.localeCompare(b.name, 'pt-BR', { numeric: true });
+  return out.filter(hasSomething).sort(byAttention);
+}
+
+function byAttention(a, b) {
+  if (a.attention !== b.attention) return a.attention ? -1 : 1;
+  if ((a.platformId === '_') !== (b.platformId === '_')) return a.platformId === '_' ? 1 : -1;
+  return a.name.localeCompare(b.name, 'pt-BR', { numeric: true });
+}
+
+// Pendente (hoje) / com problema (passado) / sem plano (futuro).
+function rowAttention(x, d) {
+  if (d.isFuture) return x.noPlan;
+  const broken = !!x.forbidden && x.forbidden.broken;
+  if (d.isToday) {
+    // Com plano no dia, a meta é a do plano (a rotina de aposta só vira selo).
+    const rts = x.noPlan ? [...x.betRoutines, ...x.routines] : x.routines;
+    return (!!x.plan && x.plan.status === 'today')
+      || rts.some(it => it.status === 'pending' || PROBLEM_RT.has(it.status))
+      || broken;
+  }
+  return (!!x.plan && (x.plan.status === 'miss' || x.plan.status === 'partial'))
+    || x.routines.some(it => PROBLEM_RT.has(it.status))
+    || broken;
+}
+
+// ---------- (Sub-entrega 54) filtro do contêiner do dia ----------
+// Só exibição: recorta as linhas de buildDayPlatforms. Cada linha fica com
+// APENAS o que é do tipo escolhido, e "pendente" é recalculado com isso
+// (ex.: em 💰 Depósitos, aposta que falta não deixa a plataforma pendente).
+
+export const DAY_TYPES = Object.freeze([
+  { id: 'all', label: 'Tudo' },
+  { id: 'bet', label: '🎲 Apostas' },
+  { id: 'deposit', label: '💰 Depósitos' },
+  { id: 'misterioso', label: '🃏 Misterioso' },
+  { id: 'reminder', label: '🔔 Lembretes' },
+  { id: 'forbidden', label: '🚫 Proibidos' }
+]);
+
+const DEPOSIT_ACTIONS = new Set(['deposit', 'no-deposit']);
+const typeOfAction = a => (a === 'bet' ? 'bet' : (DEPOSIT_ACTIONS.has(a) ? 'deposit' : 'reminder'));
+
+function cutRow(x, type) {
+  const none = { plan: null, offPlanC: 0, deposits: [], depositC: 0, betRoutines: [], routines: [], emission: false, forbidden: null, noPlan: false, restDay: false, ignored: null };
+  switch (type) {
+    case 'bet': {
+      if (!(x.plan || x.offPlanC > 0 || x.betRoutines.length || x.noPlan || x.restDay || x.ignored)) return null;
+      return { ...x, ...none, plan: x.plan, offPlanC: x.offPlanC, betRoutines: x.betRoutines, noPlan: x.noPlan, restDay: x.restDay, ignored: x.ignored, forbidden: x.forbidden };
+    }
+    case 'deposit': {
+      const routines = x.routines.filter(it => typeOfAction(it.action) === 'deposit');
+      return routines.length || x.deposits.length ? { ...x, ...none, routines, deposits: x.deposits, depositC: x.depositC } : null;
+    }
+    case 'misterioso': return x.emission ? { ...x, ...none, emission: true } : null;
+    case 'reminder': {
+      const routines = x.routines.filter(it => typeOfAction(it.action) === 'reminder');
+      return routines.length ? { ...x, ...none, routines } : null;
+    }
+    case 'forbidden': return x.forbidden ? { ...x, ...none, forbidden: x.forbidden } : null;
+    default: return x;
+  }
+}
+
+/** opts: { type (DAY_TYPES), routineId } — rotina escolhida manda no tipo. */
+export function filterDayPlatforms(list, d, opts = {}) {
+  const rid = opts.routineId || '';
+  let rows = list || [];
+  let type = opts.type || 'all';
+  if (rid) {
+    const r = listDayRoutines(rows).find(x => x.id === rid);
+    if (!r) return [];
+    type = r.type;
+    const has = it => it.routineId === rid;
+    rows = rows.filter(x => x.betRoutines.some(has) || x.routines.some(has))
+      .map(x => ({ ...x, betRoutines: x.betRoutines.filter(has), routines: x.routines.filter(has) }));
+  }
+  if (type === 'all') return rows;
+  return rows.map(x => cutRow(x, type)).filter(Boolean)
+    .map(x => ({ ...x, attention: rowAttention(x, d) })).sort(byAttention);
+}
+
+/** Rotinas que aparecem no dia: [{ id, name, emoji, type, count }] por nome. */
+export function listDayRoutines(list) {
+  const map = new Map();
+  (list || []).forEach(x => [...x.betRoutines, ...x.routines].forEach(it => {
+    if (!it.routineId) return;
+    if (!map.has(it.routineId)) map.set(it.routineId, { id: it.routineId, name: String(it.name || ''), emoji: it.emoji || '', type: typeOfAction(it.action), pids: new Set() });
+    map.get(it.routineId).pids.add(x.platformId);
+  }));
+  return [...map.values()].map(({ pids, ...r }) => ({ ...r, count: pids.size }))
+    .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+}
+
+/** Hoje: quanto ainda falta nas linhas mostradas (centavos). */
+export function dayLeft(list) {
+  let betC = 0; let depositC = 0;
+  (list || []).forEach(x => {
+    if (x.plan && !x.plan.stopped) betC += Math.max(0, x.plan.plannedC - x.plan.realC);
+    x.routines.forEach(it => {
+      if (it.action === 'deposit' && it.status === 'pending' && it.minimum > 0) depositC += Math.max(0, toC(it.minimum) - toC(it.amount || 0));
+    });
   });
+  return { betC, depositC };
 }
 
 /**

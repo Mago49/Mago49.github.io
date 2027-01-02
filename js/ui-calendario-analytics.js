@@ -20,6 +20,13 @@
 //
 // SEGURANÇA: nomes só por textContent.
 //
+// === (Sub-entrega 54) FILTRO NO DETALHE DO DIA ===
+// Chips por tipo (Tudo · 🎲 Apostas · 💰 Depósitos · 🃏 · 🔔 · 🚫) e seletor de
+// rotina. O cartão mostra só o que é do tipo (filterDayPlatforms em
+// calendar-logic.js, puro). A escolha vale pra sessão. "Em dia" recolhido.
+// "🏁 Encerrar várias" usa a lista filtrada. Resumo: dia ✅ no total com
+// plataforma ainda faltando mostra quantas faltam.
+//
 // === (Sub-entrega 44) ===
 // Cartão da plataforma: selos "🏧 zerar o Rollover" (dia de zerar do
 // plano) e "🔮 previsto" (dia de emissão previsto do próximo ciclo). Hoje
@@ -70,7 +77,8 @@ import { toLocalDateString, getWeekStart, getWeekEnd, computeLiveBalance, sumRol
 import { colorForLevel } from './cycle-logic.js'; // (33) cor do saldo = cor do nível
 import {
   buildMonthGrid, buildCalendarMonth, summarizePlanVsReal, computeRealMetrics,
-  monthTitle, shiftMonth, monthRange, addDaysKey, buildDayPlatforms, suggestForRow, dayStatus
+  monthTitle, shiftMonth, monthRange, addDaysKey, buildDayPlatforms, suggestForRow, dayStatus,
+  DAY_TYPES, filterDayPlatforms, listDayRoutines, dayLeft // (54)
 } from './calendar-logic.js';
 import { requestPlanejadorFocus } from './ui-planejador.js';
 
@@ -128,6 +136,9 @@ const ui = {
   platformId: '',
   layers: new Set(LAYERS.map(l => l.id).filter(id => id !== 'ended')),
   selectedKey: null,
+  dayType: 'all',   // (54) filtro do detalhe do dia
+  dayRoutine: '',   // (54) rotina escolhida ('' = todas)
+  dayOkOpen: false, // (54) grupo "Em dia" aberto
   period: 'month',
   gameBy: 'game',
   draftThreshold: null,
@@ -1130,7 +1141,9 @@ function platformCard(d, x) {
   }
   const card = el('div', `cal-pf${x.attention ? ' cal-pf-attn' : ''}${x.noPlan ? ' cal-pf-noplan' : ''}`);
   const head = el('div', 'cal-pf-head');
-  const icon = x.plan ? (STATUS_ICON[x.plan.status] || '') : (x.noPlan ? '⚠️' : (x.restDay ? '😴' : '▫️'));
+  // (54) sem plano na linha (ex.: filtro 💰): o ícone é o da rotina mais urgente.
+  const rtIcon = ['broken', 'missed', 'pending', 'deferred', 'paused', 'done', 'ok'].find(st => x.routines.some(it => it.status === st));
+  const icon = x.plan ? (STATUS_ICON[x.plan.status] || '') : (x.noPlan ? '⚠️' : (x.restDay ? '😴' : (RT_ICON[rtIcon] || '▫️')));
   const nameEl = el('span', 'cal-pf-name', `${icon} ${x.name}`);
   // (33) hoje: saldo real ao vivo, na cor do nível (como no Financeiro)
   if (d.isToday && x.platformId !== '_') {
@@ -1288,6 +1301,98 @@ function platformCard(d, x) {
 
 const PROBLEM = new Set(['missed', 'broken']);
 
+// (54) Filtro + lista do dia. redraw = desenhar de novo (troca de filtro).
+function renderDayBody(body, d, fullList, redraw) {
+  body.replaceChildren();
+  if (!fullList.length) {
+    body.appendChild(el('p', 'cal-text', 'Nada neste dia.'));
+    return;
+  }
+  const routines = listDayRoutines(fullList);
+  // Rotina lembrada que não existe neste dia: volta pra "todas".
+  if (ui.dayRoutine && !routines.some(r => r.id === ui.dayRoutine)) ui.dayRoutine = '';
+
+  const chips = el('div', 'plan-chips cal-day-types');
+  chips.setAttribute('role', 'group');
+  chips.setAttribute('aria-label', 'O que mostrar');
+  DAY_TYPES.forEach(t => {
+    const n = t.id === 'all' ? fullList.length : filterDayPlatforms(fullList, d, { type: t.id }).length;
+    if (!n && ui.dayType !== t.id) return;
+    const active = ui.dayType === t.id;
+    const b = button(`${t.label} ${n}`, `plan-chip${active ? ' active' : ''}`, () => {
+      ui.dayType = t.id;
+      const r = routines.find(x => x.id === ui.dayRoutine);
+      // "Tudo" limpa a rotina; outro tipo só mantém a rotina se for dele.
+      if (r && r.type !== t.id) ui.dayRoutine = '';
+      redraw();
+    });
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    chips.appendChild(b);
+  });
+  body.appendChild(chips);
+
+  const options = routines.filter(r => ui.dayType === 'all' || r.type === ui.dayType);
+  if (options.length) {
+    const sel = el('select', 'plan-input cal-day-routine');
+    sel.setAttribute('aria-label', 'Rotina');
+    const all = el('option', '', 'Todas as rotinas');
+    all.value = '';
+    sel.appendChild(all);
+    options.forEach(r => {
+      const o = el('option', '', `${r.emoji ? `${r.emoji} ` : ''}${r.name} (${r.count})`);
+      o.value = r.id;
+      sel.appendChild(o);
+    });
+    sel.value = ui.dayRoutine;
+    sel.addEventListener('change', () => {
+      const r = routines.find(x => x.id === sel.value);
+      ui.dayRoutine = r ? r.id : '';
+      if (r) ui.dayType = r.type; // o chip aceso acompanha a rotina
+      redraw();
+    });
+    body.appendChild(sel);
+  }
+
+  const filtered = ui.dayType !== 'all' || !!ui.dayRoutine;
+  const list = filterDayPlatforms(fullList, d, { type: ui.dayType, routineId: ui.dayRoutine });
+  if (!list.length) {
+    body.appendChild(el('p', 'cal-text', 'Nada deste tipo neste dia.'));
+    return;
+  }
+  const attn = list.filter(p => p.attention);
+  const rest = list.filter(p => !p.attention);
+
+  if (d.isToday) {
+    const left = dayLeft(list);
+    const parts = [];
+    if (left.betC > 0) parts.push(`🎲 ${money(left.betC)} pra apostar`);
+    if (left.depositC > 0) parts.push(`💰 ${money(left.depositC)} pra depositar`);
+    if (parts.length) body.appendChild(el('p', 'cal-day-left', `Falta${filtered ? ' neste filtro' : ''}: ${parts.join(' · ')}`));
+    // (32) 🏁 Encerrar várias (hoje, 2+ com resto) — abre tudo DESMARCADO.
+    const open = list.filter(p => p.plan && !p.plan.stopped && p.plan.plannedC > p.plan.realC);
+    if (open.length >= 2) {
+      const bar = el('div', 'cal-pf-actions cal-stop-many-bar');
+      bar.appendChild(button(`🏁 Encerrar várias (${open.length} com resto hoje)`, 'cal-pf-ignore', () => openStopMany(d, open)));
+      body.appendChild(bar);
+    }
+  }
+
+  const [attnLabel, okLabel] = groupLabels(d);
+  if (attn.length) {
+    body.appendChild(el('span', 'cal-sec-title cal-group-title cal-group-attn', `${attnLabel} (${attn.length})`));
+    attn.forEach(p => body.appendChild(platformCard(d, p)));
+  }
+  if (rest.length) {
+    // (54) Com pendência na tela, o que está em dia fica recolhido.
+    const det = el('details', 'cal-day-ok');
+    det.open = !attn.length || ui.dayOkOpen;
+    det.appendChild(el('summary', 'cal-sec-title', `${okLabel} (${rest.length})`));
+    rest.forEach(p => det.appendChild(platformCard(d, p)));
+    if (attn.length) det.addEventListener('toggle', () => { ui.dayOkOpen = det.open; });
+    body.appendChild(det);
+  }
+}
+
 function openDayDetail(d) {
   if (detailClose) detailClose();
   const previousOverflow = document.body.style.overflow;
@@ -1312,6 +1417,9 @@ function openDayDetail(d) {
     sum.appendChild(el('span', `cal-day-chip cal-st-${st}`, d.isFuture
       ? `🎯 ${money(d.plan.plannedC)} planejado`
       : `🎯 ${money(d.plan.realC)} de ${money(d.plan.plannedC)} · ${STATUS_ICON[st] || ''} ${STATUS_LABEL[st] || ''}`));
+    // (54) O total do dia pode bater com plataformas ainda faltando.
+    const short = d.isFuture ? 0 : d.plan.rows.filter(r => r.status === 'today' || r.status === 'miss' || r.status === 'partial').length;
+    if (st === 'done' && short) sum.appendChild(el('span', 'cal-day-chip cal-day-chip-warn', `${d.isToday ? '⏳' : '⚠️'} ${short} plataforma(s) ${d.isToday ? 'ainda faltam' : 'não cumpriram'}`));
   }
   // (29) 📈 R.B. do dia (plataformas com plano)
   if (!d.isFuture && d.plan.rows.length) {
@@ -1329,31 +1437,11 @@ function openDayDetail(d) {
   // aposta fora do plano, dia proibido ou 🙈) não aparece — só ocupava espaço.
   const onlyRest = x => x.restDay && !x.plan && !x.emission && !x.deposits.length && !x.routines.length
     && !x.betRoutines.length && !(x.offPlanC > 0) && !x.forbidden && !x.noPlan && !x.ignored;
-  const list = buildDayPlatforms(d, { showIgnored: ui.layers.has('ended') }).filter(x => !onlyRest(x));
-  // (32) 🏁 Encerrar várias (hoje, 2+ com resto) — abre tudo DESMARCADO.
-  if (d.isToday) {
-    const open = list.filter(p => p.plan && !p.plan.stopped && p.plan.plannedC > p.plan.realC);
-    if (open.length >= 2) {
-      const bar = el('div', 'cal-pf-actions cal-stop-many-bar');
-      bar.appendChild(button(`🏁 Encerrar várias (${open.length} com resto hoje)`, 'cal-pf-ignore', () => openStopMany(d, open)));
-      box.appendChild(bar);
-    }
-  }
-  if (!list.length) {
-    box.appendChild(el('p', 'cal-text', 'Nada neste dia.'));
-  } else {
-    const [attnLabel, okLabel] = groupLabels(d);
-    const attn = list.filter(p => p.attention);
-    const rest = list.filter(p => !p.attention);
-    if (attn.length) {
-      box.appendChild(el('span', 'cal-sec-title cal-group-title cal-group-attn', `${attnLabel} (${attn.length})`));
-      attn.forEach(p => box.appendChild(platformCard(d, p)));
-    }
-    if (rest.length) {
-      box.appendChild(el('span', 'cal-sec-title cal-group-title', `${okLabel} (${rest.length})`));
-      rest.forEach(p => box.appendChild(platformCard(d, p)));
-    }
-  }
+  const fullList = buildDayPlatforms(d, { showIgnored: ui.layers.has('ended') }).filter(x => !onlyRest(x));
+  const body = el('div', 'cal-day-body');
+  box.appendChild(body);
+  const draw = () => renderDayBody(body, d, fullList, draw);
+  draw();
 
   function close() {
     detailClose = null;
