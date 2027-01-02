@@ -452,7 +452,7 @@ function renderDetail(s) {
         r.appendChild(el('span', `gr-member-val${m.lucroC < 0 ? ' gr-neg' : ''}`, `${money(m.lucroC)} · ret. ${pct(m.roi)}`));
         det.appendChild(r);
       });
-      if (s.shared.size) det.appendChild(el('p', 'plan-hint', '🔁 = nesses dias a plataforma também contou em outro grupo (o resultado entra nos dois). Quem trocou de grupo pela aba Rotinas fica com 1 dia: o da troca.'));
+      if (s.shared.size) det.appendChild(el('p', 'plan-hint', '🔁 = nesses dias a plataforma também contou em outro grupo (o resultado entra nos dois). Quem só trocou de grupo não aparece: o dia da troca conta no grupo novo.'));
       box.appendChild(det);
     } else {
       box.appendChild(el('p', 'plan-hint', 'Nenhuma plataforma participava do grupo neste período.'));

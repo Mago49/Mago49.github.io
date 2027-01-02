@@ -21,6 +21,8 @@
 // parte do grupo (memberPeriods — routine-logic.js). Plataforma em 2+
 // grupos NOS MESMOS DIAS conta em todos (marcada 🔁 — Sub-entrega 52: quem
 // só trocou de grupo não é marcada, porque nenhum dia conta duas vezes).
+// (Sub-entrega 53) DIA DA TROCA conta só no grupo NOVO — ver effectivePeriods.
+// É só na conta: os períodos gravados nas rotinas não mudam.
 //
 // Dinheiro em CENTAVOS inteiros. Dias futuros nunca entram.
 
@@ -179,6 +181,23 @@ function finishTotals(t) {
 }
 
 /**
+ * (53) Períodos que VALEM na conta. Saiu de um grupo no mesmo dia em que
+ * entrou em outro do MESMO tipo (aposta, depósito…): esse dia fica só no novo.
+ * Só trata a troca exata (fim de um = início do outro, e o novo continua
+ * depois); participação em dois grupos por mais dias segue contando nos dois.
+ * @returns {Array<Array<{platformId, from, to}>>} na ordem de `groups`
+ */
+export function effectivePeriods(groups) {
+  const list = groups || [];
+  return list.map((g, gi) => (g.periods || []).map(x => {
+    if (x.to === null) return x;
+    const moved = list.some((h, hi) => hi !== gi && String(h.action || '') === String(g.action || '')
+      && (h.periods || []).some(y => y.platformId === x.platformId && y.from === x.to && (y.to === null || y.to > x.to)));
+    return moved ? { ...x, to: addDaysKey(x.to, -1) } : x;
+  }).filter(x => x.to === null || x.from <= x.to));
+}
+
+/**
  * Estatísticas de todos os grupos no período.
  *   groups    [{ id, name, emoji, color, periods, archived, action }]
  *   platforms todas as plataformas (state.platforms)
@@ -219,12 +238,13 @@ export function computeGroupStats(groups, platforms, range, opts = {}) {
   };
   // (52) 🔁 Trechos em que cada plataforma CONTA em cada grupo: participação
   // cortada pelo período do grupo e por hoje (dia futuro nunca entra).
+  const periodsOf = effectivePeriods(groups); // (53)
   const spans = new Map(); // platformId -> [{ gi, from, to }]
   (groups || []).forEach((g, gi) => {
     const r = rangeOf(g);
     if (!r.fromKey || !r.toKey) return;
     const end = r.toKey > todayKey ? todayKey : r.toKey;
-    (g.periods || []).forEach(x => {
+    periodsOf[gi].forEach(x => {
       const from = x.from > r.fromKey ? x.from : r.fromKey;
       const to = x.to !== null && x.to < end ? x.to : end;
       if (from > to) return;
@@ -232,8 +252,7 @@ export function computeGroupStats(groups, platforms, range, opts = {}) {
       spans.get(x.platformId).push({ gi, from, to });
     });
   });
-  // Quantos dias contaram TAMBÉM em outro grupo (trocar de grupo pela aba
-  // Rotinas deixa 1 dia em comum: o da troca).
+  // Quantos dias contaram TAMBÉM em outro grupo.
   const sharedOf = gi => {
     const out = new Map(); // platformId -> dias em comum
     spans.forEach((list, pid) => {
@@ -262,7 +281,7 @@ export function computeGroupStats(groups, platforms, range, opts = {}) {
     let guard = 0;
     while (k <= toKey && guard < MAX_DAYS) {
       let dayLucro = 0;
-      (g.periods || []).forEach(x => {
+      periodsOf[gi].forEach(x => {
         if (x.from > k || (x.to !== null && x.to < k)) return;
         const p = byId.get(x.platformId);
         if (!p) return;
