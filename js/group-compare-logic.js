@@ -19,7 +19,8 @@
 // GRUPO = rotina que participa da competição (routineCompetes) ou grupo
 // encerrado (groupArchive). Cada plataforma conta SÓ nos dias em que fazia
 // parte do grupo (memberPeriods — routine-logic.js). Plataforma em 2+
-// grupos conta em todos (marcada 🔁).
+// grupos NOS MESMOS DIAS conta em todos (marcada 🔁 — Sub-entrega 52: quem
+// só trocou de grupo não é marcada, porque nenhum dia conta duas vezes).
 //
 // Dinheiro em CENTAVOS inteiros. Dias futuros nunca entram.
 
@@ -185,7 +186,9 @@ function finishTotals(t) {
  *   opts      { todayKey, periodId, resolveCtx(platform), plans (array dos
  *               planos salvos), getPlanLog(dayKey, pid), thresholdPct,
  *               rolloverOf(platform) -> centavos|null }
- * @returns Array<{ group, fromKey, toKey, noRange, totals, members[], series[], shared:Set }>
+ * shared = plataformas deste grupo que, em algum dia do período mostrado,
+ * também contaram em outro grupo.
+ * @returns Array<{ group, fromKey, toKey, noRange, totals, members[], series[], shared:Map(platformId -> dias) }>
  */
 export function computeGroupStats(groups, platforms, range, opts = {}) {
   const todayKey = opts.todayKey;
@@ -209,20 +212,45 @@ export function computeGroupStats(groups, platforms, range, opts = {}) {
     return dayCache.get(ck);
   };
 
-  // 🔁 plataformas em 2+ grupos (participação atual ou passada).
-  const count = new Map();
-  (groups || []).forEach(g => {
-    new Set((g.periods || []).map(x => x.platformId)).forEach(pid => count.set(pid, (count.get(pid) || 0) + 1));
+  const rangeOf = g => {
+    if (range) return { fromKey: range.fromKey, toKey: range.toKey };
+    if (opts.periodId === 'plan') return { fromKey: planStartFor(g.id, plansArr), toKey: todayKey };
+    return { fromKey: null, toKey: null };
+  };
+  // (52) 🔁 Trechos em que cada plataforma CONTA em cada grupo: participação
+  // cortada pelo período do grupo e por hoje (dia futuro nunca entra).
+  const spans = new Map(); // platformId -> [{ gi, from, to }]
+  (groups || []).forEach((g, gi) => {
+    const r = rangeOf(g);
+    if (!r.fromKey || !r.toKey) return;
+    const end = r.toKey > todayKey ? todayKey : r.toKey;
+    (g.periods || []).forEach(x => {
+      const from = x.from > r.fromKey ? x.from : r.fromKey;
+      const to = x.to !== null && x.to < end ? x.to : end;
+      if (from > to) return;
+      if (!spans.has(x.platformId)) spans.set(x.platformId, []);
+      spans.get(x.platformId).push({ gi, from, to });
+    });
   });
-  const shared = new Set([...count.entries()].filter(([, n]) => n > 1).map(([pid]) => pid));
+  // Quantos dias contaram TAMBÉM em outro grupo (trocar de grupo pela aba
+  // Rotinas deixa 1 dia em comum: o da troca).
+  const sharedOf = gi => {
+    const out = new Map(); // platformId -> dias em comum
+    spans.forEach((list, pid) => {
+      const days = new Set();
+      list.filter(a => a.gi === gi).forEach(a => list.filter(b => b.gi !== gi).forEach(b => {
+        const from = a.from > b.from ? a.from : b.from;
+        const to = a.to < b.to ? a.to : b.to;
+        for (let k = from, guard = 0; k <= to && guard < MAX_DAYS; k = addDaysKey(k, 1), guard++) days.add(k);
+      }));
+      if (days.size && byId.has(pid)) out.set(pid, days.size);
+    });
+    return out;
+  };
 
-  return (groups || []).map(g => {
-    let fromKey = range ? range.fromKey : null;
-    let toKey = range ? range.toKey : null;
-    if (!range && opts.periodId === 'plan') {
-      fromKey = planStartFor(g.id, plansArr);
-      toKey = todayKey;
-    }
+  return (groups || []).map((g, gi) => {
+    let { fromKey, toKey } = rangeOf(g);
+    const shared = sharedOf(gi);
     const out = { group: g, fromKey, toKey, noRange: !fromKey || !toKey || fromKey > toKey, totals: finishTotals(emptyTotals()), members: [], series: [], shared };
     if (out.noRange) return out;
     if (toKey > todayKey) toKey = todayKey;

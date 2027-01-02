@@ -8,7 +8,8 @@
 //     Apostado · Aderência · Rollover restante · ⬇️ Abatimento (Sub 20) (🥇🥈🥉);
 //   - card de cada grupo (toque): depositado, sacado, apostado, bônus,
 //     R.B., lucro, retorno, aderência ✅🟡❌, Rollover restante, quem mais
-//     ajudou / puxou pra baixo, plataformas 🔁 (em 2+ grupos);
+//     ajudou / puxou pra baixo, plataformas 🔁 (Sub 52: em 2+ grupos NOS MESMOS DIAS do
+//     período, com quantos dias — quem só trocou de grupo não leva);
 //   - gráficos: lucro acumulado de cada grupo no período (linha) e a
 //     métrica do ranking lado a lado (barras);
 //   - 🔒 grupos encerrados (rotinas 🏆 excluídas): renomear, corrigir os
@@ -447,10 +448,11 @@ function renderDetail(s) {
       det.appendChild(el('summary', '', `Todas as ${mem.length} plataforma(s) do período`));
       mem.forEach(m => {
         const r = el('div', 'gr-member');
-        r.appendChild(el('span', 'gr-member-name', `${s.shared.has(m.platformId) ? '🔁 ' : ''}${m.name}`));
+        r.appendChild(el('span', 'gr-member-name', `${s.shared.has(m.platformId) ? '🔁 ' : ''}${m.name}${s.shared.has(m.platformId) ? ` · ${s.shared.get(m.platformId)} dia${s.shared.get(m.platformId) > 1 ? 's' : ''}` : ''}`));
         r.appendChild(el('span', `gr-member-val${m.lucroC < 0 ? ' gr-neg' : ''}`, `${money(m.lucroC)} · ret. ${pct(m.roi)}`));
         det.appendChild(r);
       });
+      if (s.shared.size) det.appendChild(el('p', 'plan-hint', '🔁 = nesses dias a plataforma também contou em outro grupo (o resultado entra nos dois). Quem trocou de grupo pela aba Rotinas fica com 1 dia: o da troca.'));
       box.appendChild(det);
     } else {
       box.appendChild(el('p', 'plan-hint', 'Nenhuma plataforma participava do grupo neste período.'));
