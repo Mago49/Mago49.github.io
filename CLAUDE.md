@@ -1,8 +1,11 @@
 # Regras do Code — Painel do Tigrinho
 - Leia docs/MANIFESTO.md antes de qualquer tarefa.
-- Trabalhe SÓ dentro de teste/ e docs/. A raiz é produção: nunca alterar
-  sem OK explícito do Pedro.
-- Nunca copiar teste/js/dev-flags.js pra raiz (SAFE_MODE = true lá).
+- O sistema em funcionamento é a RAIZ do repositório (não existe mais
+  teste/). Tudo que entra na main vai pro ar com dado real: só alterar a
+  raiz com OK explícito do Pedro, em branch e por pull request.
+- js/dev-flags.js fica sempre com SAFE_MODE = false na main.
+- Testar com banco simulado antes de entregar; nunca com o banco real.
+- Mudou regra do Firestore? Publicar no console ANTES de subir o código.
 - P0 e P1 do MANIFESTO estão TRAVADOS: só leitura. Se a tarefa precisar
   mudar um deles, regra de negócio, cálculo financeiro, Firestore ou
   firestore.rules, PARE e explique o motivo antes de alterar.
