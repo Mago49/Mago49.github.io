@@ -76,13 +76,19 @@
 // não tem rotina 🗓️.
 //
 // === (Sub-entrega 11c) CICLOS ===
-// - Card "🚫 Não depositar agora": plataformas com ciclo encerrado (e a
-//   volta prevista pelo histórico de ciclos), instáveis perto da virada do
-//   mês e as "sem ciclo"; botão "🔁 Reconstruir ciclos" (todas, pelas
-//   fotos diárias — ui-cycle-history.js).
+// - O card "🚫 Não depositar agora" mudou pra aba Misterioso na Sub-51
+//   (ui-misterioso.js).
 // - Plano: dias fora do ciclo (params.pauseKeys) são pulados; a previsão
 //   do ciclo aparece abaixo da plataforma.
 // - Caixa: ciclo encerrado não conta ativação semanal até a volta prevista.
+//
+// === (Sub-entrega 51) ARRUMAÇÃO DA ABA ===
+// - Topo = visão da CONTA: 📊 Rollover geral e 💼 Caixa do período, os dois
+//   recolhíveis (o Caixa abre recolhido, só com o total). Abaixo, o PLANO:
+//   escolher plataforma/grupo → abas → Meta logo em seguida.
+// - "Por plataforma" em grupos. Aviso ⚠️ só quando o plano passa de
+//   PLAN_OVER_WARN_PCT (8%) do que ainda vai apostar. Rollover previsto
+//   negativo aparece como R$ 0,00 (o excesso vai escrito ao lado).
 //
 // === (Sub-entrega 19) ===
 // a) SEMPRE ASSIM / INTERCALAR (abaixo dos dias da semana): Intercalar =
@@ -227,7 +233,8 @@ import {
   WEEK_MODES, buildGroupPlan, RESERVE_MODES, cleanReserve, applyReserve,
   planUpdateDiff, isSignificantChange, plannedAfterC, planDayOf, overlaySavedDays, projectRolloverPath, overlayGroupSavedDays,
   ZERO_MODES, ZERO_MAX_COUNT, // (44)
-  obrigadoKeysInRange // (46)
+  obrigadoKeysInRange, // (46)
+  PLAN_OVER_WARN_PCT, planOverPct, isPlanOver // (51)
 } from './plan-logic.js';
 import { activeStop } from './stop-reasons.js'; // (32)
 import { getPlatformSpeed, dayBoostsFor, formatMult } from './speed-logic.js';
@@ -235,7 +242,6 @@ import { openSpeedEditor } from './ui-speed.js';
 import { computeCash, CASH_PERIODS, weeklyRoutinePlatformIds } from './newplatform-logic.js';
 import { openNewPlatformEditor } from './ui-new-platform.js';
 import { predictCycle, describePrediction, offCycleKeys, cycleState, nearMonthTurn } from './cycle-history-logic.js';
-import { openCycleRebuildAll, openCycleTableImport } from './ui-cycle-history.js';
 import {
   loadPlannerData, isPlannerLoaded, getSavedPlan, getSavedPlanIds, getPalette,
   getInvalidPlanCount, savePlan, deletePlan, savePalette,
@@ -847,6 +853,7 @@ function renderSkeleton() {
 
     <div id="planMain" class="plan-grid app-hidden">
       <section id="planOverview" class="card-shell graficos-section plan-ov" aria-label="Painel do Rollover"></section>
+      <section id="planCash" class="card-shell graficos-section plan-ov" aria-label="Caixa do período"></section>
       <section class="card-shell graficos-section plan-top" aria-label="Plano">
         <div class="plan-top-row">
           <div class="plan-field plan-top-select">
@@ -863,9 +870,6 @@ function renderSkeleton() {
         </div>
         <div id="planTabs" class="plan-tabs" role="tablist" aria-label="Seções do plano"></div>
       </section>
-
-      <section id="planCash" data-ptab="caixa" class="card-shell graficos-section plan-cash" aria-label="Caixa do período"></section>
-      <section id="planCycles" data-ptab="caixa" class="card-shell graficos-section plan-cash" aria-label="Ciclos"></section>
 
       <section class="card-shell graficos-section plan-controls" aria-label="Controles do plano">
         <div class="section-heading plan-tab-heading" data-ptab="caixa">
@@ -1824,6 +1828,7 @@ function fillFollowSelect() {
 }
 
 // (11b) 💼 Caixa do período.
+let cashOpen = false; // (51) sessão — abre recolhido
 function renderCash() {
   const box = $('planCash');
   if (!box) return;
@@ -1844,13 +1849,16 @@ function renderCash() {
   const c = computeCash({ platforms: state.platforms, routines, strategy, betLimitReais: betLimit, newConfig: getNewPlatformsConfig(), period: cashPeriod, now, deferred });
   const money = (cents) => formatCurrency(fromCents(cents));
 
-  const head = el('div', 'section-heading');
-  head.style.padding = '0 0 0.6rem';
-  const ht = el('div');
-  ht.appendChild(el('h2', '', '💼 Caixa do período'));
-  ht.appendChild(el('p', '', `O que precisa ter na conta de hoje até ${fmtShort(c.toKey)}. Só previsão — nada é lançado.`));
-  head.appendChild(ht);
+  // (51) cabeçalho recolhível, igual ao 📊 Rollover geral
+  const head = el('button', 'plan-ov-head');
+  head.type = 'button';
+  head.setAttribute('aria-expanded', cashOpen ? 'true' : 'false');
+  head.appendChild(el('span', 'plan-ov-title', '💼 Caixa do período'));
+  head.appendChild(el('span', 'plan-ov-sum', `precisa ter ${money(c.totalC)} até ${fmtShort(c.toKey)} ${cashOpen ? '▴' : '▾'}`));
+  head.addEventListener('click', () => { cashOpen = !cashOpen; renderCash(); });
   box.appendChild(head);
+  if (!cashOpen) return;
+  box.appendChild(el('p', 'plan-hint', `O que precisa ter na conta de hoje até ${fmtShort(c.toKey)}. Só previsão — nada é lançado.`));
 
   const chips = el('div', 'plan-chips cash-periods');
   CASH_PERIODS.forEach(p => chips.appendChild(chip(p.label, cashPeriod === p.id, () => { cashPeriod = p.id; renderCash(); })));
@@ -1947,74 +1955,6 @@ function renderCash() {
   total.appendChild(el('span', '', 'Total que precisa ter na conta'));
   total.appendChild(el('strong', '', money(c.totalC)));
   box.appendChild(total);
-}
-
-// (11c) 🚫 Não depositar agora.
-function renderCycles() {
-  const box = $('planCycles');
-  if (!box) return;
-  box.replaceChildren();
-  const t = todayKey();
-  const ended = [];
-  const unstableNow = [];
-  const noCycle = [];
-  sortedPlatforms().forEach(p => {
-    const st = cycleState(p);
-    if (st === 'no') { noCycle.push(p.name); return; }
-    const pred = predictCycle(p, t);
-    if (p.cycleEnded) ended.push({ p, pred });
-    else if (st === 'unstable' && nearMonthTurn(t)) unstableNow.push(p.name);
-  });
-  const head = el('div', 'section-heading');
-  head.style.padding = '0 0 0.6rem';
-  const ht = el('div');
-  ht.appendChild(el('h2', '', '🚫 Não depositar agora'));
-  ht.appendChild(el('p', '', 'Ciclo encerrado: o plano continua apostando; as rotinas de depósito ficam ⏸ pausadas até a volta (dá pra depositar mesmo assim na aba Rotinas ou no Calendário).'));
-  head.appendChild(ht);
-  box.appendChild(head);
-  const list = el('div', 'cash-list');
-  if (!ended.length && !unstableNow.length) list.appendChild(el('p', 'plan-hint', 'Nenhuma plataforma fora do ciclo agora.'));
-  ended.forEach(({ p, pred }) => {
-    const r = el('div', 'cash-row cycle-row-ended');
-    r.appendChild(el('span', 'cash-row-label', `⏸ ${p.name}`));
-    r.appendChild(el('span', 'cash-row-note', describePrediction(pred, fmtShort)));
-    list.appendChild(r);
-  });
-  if (unstableNow.length) {
-    const r = el('div', 'cash-row cycle-row-unstable');
-    r.appendChild(el('span', 'cash-row-label', '⚠️ Instáveis — virada do mês'));
-    r.appendChild(el('span', 'cash-row-note', unstableNow.join(', ')));
-    list.appendChild(r);
-  }
-  if (noCycle.length) list.appendChild(el('p', 'plan-hint', `🚫 Sem ciclo do Misterioso (operam normal, fora do Misterioso): ${noCycle.join(', ')}`));
-  box.appendChild(list);
-  const actions = el('div', 'plan-actions cycle-actions');
-  const rb = el('button', 'bet-manage-btn', '🔁 Reconstruir ciclos pelas fotos diárias');
-  rb.type = 'button';
-  rb.addEventListener('click', async () => {
-    rb.disabled = true;
-    try {
-      const r = await openCycleRebuildAll();
-      if (r.changed && mounted) { renderCycles(); syncInputs(); schedulePreview(0); }
-    } finally {
-      rb.disabled = false;
-    }
-  });
-  actions.appendChild(rb);
-  // (29) 📥 Colar tabela de ciclos (datas de ciclos anteriores)
-  const tb = el('button', 'bet-manage-btn', '📥 Colar tabela de ciclos');
-  tb.type = 'button';
-  tb.addEventListener('click', async () => {
-    tb.disabled = true;
-    try {
-      const r = await openCycleTableImport();
-      if (r.changed && mounted) { renderCycles(); syncInputs(); renderPlatformInfo(); schedulePreview(0); refreshAlert(); }
-    } finally {
-      tb.disabled = false;
-    }
-  });
-  actions.appendChild(tb);
-  box.appendChild(actions);
 }
 
 // (5b) Card da Semana de cautela — redesenhado só na troca de plataforma,
@@ -2324,7 +2264,6 @@ function initControls() {
   fillPlatformSelect();
   world = computeWorld(findPlatform(form.platformId));
   renderCash();
-  renderCycles();
   renderChips();
   syncInputs();
   renderPlatformInfo();
@@ -2418,7 +2357,6 @@ function bindControls() {
       if (r.status === 'saved' && mounted) {
         world = computeWorld(findPlatform(form.platformId)); // prioridade do Misterioso mudou
         renderCash();
-  renderCycles();
         syncInputs();
         renderPlatformInfo();
         schedulePreview(0);
@@ -4724,7 +4662,7 @@ function rDetail(p, rPath, d, speed, days = []) {
 // ---------- 📊 Painel ----------
 const OV_SHORTCUTS = [[1, 'Amanhã'], [3, '3 dias'], [7, '7 dias'], [15, '15 dias'], [30, '30 dias']];
 const OV_BET_MODES = [['today', 'Hoje'], ['all', 'Hoje → fim dos planos'], ['range', 'Amanhã → data']];
-const ov = { open: false, sel: null, pick: false, inflows: true, days: 7, untilKey: null, bet: 'today', list: false };
+const ov = { open: false, sel: null, pick: false, inflows: true, days: 7, untilKey: null, bet: 'today', list: false, groups: new Set(['over']), zeros: new Set() };
 try { ov.open = window.localStorage.getItem('planOvOpen') === '1'; } catch (e) { ov.open = false; }
 
 function ovUntil() {
@@ -4757,17 +4695,61 @@ function overviewRows() {
     if (ov.bet === 'today') betC = todayDesignatedC(p);
     else if (ov.bet === 'all') betC = todayDesignatedC(p) + futureDays.reduce((s2, d) => s2 + Math.round(Number(d.plannedC) || 0), 0);
     else betC = futureDays.filter(d => d.key <= until).reduce((s2, d) => s2 + Math.round(Number(d.plannedC) || 0), 0);
+    // (51) Quanto o plano passa do Rollover: o pior entre "até a data" e "no
+    // fim do plano", comparado com tudo que o plano ainda vai apostar.
+    const minEnd = res ? res.minEndUntil(until) : null;
+    const endOverC = res && res.residualC !== null ? Math.max(0, -res.residualC) : 0;
+    const overC = Math.max(endOverC, minEnd !== null ? Math.max(0, -minEnd) : 0);
+    const plannedLeftC = res ? res.path.reduce((s2, x) => s2 + x.betC, 0) : 0;
     return {
+      overC, overAtEnd: endOverC >= overC, overPct: planOverPct(overC, plannedLeftC), isOver: isPlanOver(overC, plannedLeftC),
       p, name: String(p.name || ''), hasPlan: !!saved, rollNow,
       projC: res ? res.endAt(until) : null,
       zeroKey: res ? res.zeroKey : null,
       lastBetKey: res ? res.lastBetKey : null,
       residualC: res ? res.residualC : null, // (36) sobra no fim do plano
-      minEnd: res ? res.minEndUntil(until) : null, // (36) pior fim de dia até a data
       zeroPlanKeys: futureDays.filter(d => d.zeroPoint).map(d => d.key).sort(), // (44) 🏧 do plano salvo
       betC
     };
   }).filter(r => (r.rollNow !== null && r.rollNow > 0) || r.hasPlan || r.betC > 0);
+}
+
+// (51) Linha de uma plataforma no painel.
+function overviewRow(r, until) {
+  const line = el('div', `plan-ov-row${r.isOver ? ' plan-ov-row-bad' : ''}`);
+  line.appendChild(el('span', 'plan-ov-name', r.name));
+  const right = el('div', 'plan-ov-val');
+  right.appendChild(el('span', 'plan-ov-main', r.rollNow === null ? 'Rollover indisponível'
+    : `${moneyC(r.rollNow)} → ${r.projC === null ? '—' : moneyC(Math.max(0, r.projC))}`));
+  // (36) saque/sobra pelo FIM DO PLANO; a seta é hoje → na data
+  let fim = 'sem plano';
+  if (r.rollNow === null) fim = '';
+  else if (r.hasPlan && !r.lastBetKey) fim = 'plano sem dias à frente';
+  else if (r.zeroKey) fim = `zera ${fmtShort(r.zeroKey)}`;
+  else if (r.residualC !== null && r.residualC > 0) fim = `sobra ${moneyC(r.residualC)} em ${fmtShort(r.lastBetKey)}`;
+  else if (r.lastBetKey) fim = `até ${fmtShort(r.lastBetKey)}`;
+  if (fim) right.appendChild(el('span', 'plan-ov-end', fim));
+  if (r.isOver) {
+    const pct = Number.isFinite(r.overPct) ? ` (${Math.round(r.overPct)}% do planejado)` : '';
+    right.appendChild(el('span', 'plan-ov-over', `plano passa ${moneyC(r.overC)}${r.overAtEnd ? '' : ` até ${fmtShort(until)}`}${pct}`));
+  }
+  const zk = r.zeroPlanKeys || [];
+  if (zk.length === 1) right.appendChild(el('span', 'plan-ov-end', `🏧 ${fmtShort(zk[0])}`));
+  if (zk.length > 1) {
+    const b = el('button', 'plan-ov-zero');
+    b.type = 'button';
+    const paint = () => {
+      const open = ov.zeros.has(r.p.id);
+      b.textContent = open ? `🏧 ${zk.map(fmtShort).join(', ')} ▴` : `🏧 ${fmtShort(zk[0])} +${zk.length - 1} ▾`;
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      b.setAttribute('aria-label', `Datas de zerar o Rollover de ${r.name}`);
+    };
+    b.addEventListener('click', () => { if (ov.zeros.has(r.p.id)) ov.zeros.delete(r.p.id); else ov.zeros.add(r.p.id); paint(); });
+    paint();
+    right.appendChild(b);
+  }
+  line.appendChild(right);
+  return line;
 }
 
 function renderOverview() {
@@ -4781,7 +4763,7 @@ function renderOverview() {
   const known = rows.filter(r => r.rollNow !== null);
   const rollNowC = known.reduce((s2, r) => s2 + r.rollNow, 0);
   const projC = known.reduce((s2, r) => s2 + Math.max(0, r.projC || 0), 0);
-  const over = known.filter(r => r.minEnd !== null && r.minEnd < 0); // (36) algum dia até a data fica negativo
+  const over = known.filter(r => r.isOver); // (51) passa de 8% do planejado
   const betC = rows.reduce((s2, r) => s2 + r.betC, 0);
   // (36) saque = dentro do plano (até o último dia de aposta de cada uma)
   const withPlan = known.filter(r => r.hasPlan && r.lastBetKey);
@@ -4880,7 +4862,7 @@ function renderOverview() {
   // Números
   const k = el('div', 'plan-kpis plan-ov-kpis');
   k.appendChild(kpi('Rollover hoje', moneyC(rollNowC), `${known.length} plataforma(s)`, 'plan-kpi-main'));
-  k.appendChild(kpi(`Rollover em ${fmtShort(until)}`, moneyC(projC), over.length ? `⚠ ${over.length} com plano acima do Rollover` : (ov.inflows ? 'com as entradas previstas' : 'sem entradas previstas'), over.length ? 'cal-kpi-bad' : ''));
+  k.appendChild(kpi(`Rollover em ${fmtShort(until)}`, moneyC(projC), over.length ? `⚠ ${over.length} com plano mais de ${PLAN_OVER_WARN_PCT}% acima do Rollover` : (ov.inflows ? 'com as entradas previstas' : 'sem entradas previstas'), over.length ? 'cal-kpi-bad' : ''));
   k.appendChild(kpi('Aposta projetada', moneyC(betC), ov.bet === 'today' ? `hoje (${fmtShort(t)})` : (ov.bet === 'all' ? 'hoje até o fim dos planos' : `${fmtShort(addDaysKey(t, 1))} a ${fmtShort(until)}`)));
   k.appendChild(kpi('Previsão de saque', lastZero ? fmtShort(lastZero) : '—', withPlan.length ? `${zeroing.length} de ${withPlan.length} zeram no fim do plano${leftover.length ? ` · ${leftover.length} com sobra` : ''}` : 'nenhuma com plano à frente', 'plan-kpi-vip'));
   // (44) 🏧 próximos dias de zerar marcados nos planos (meio do plano)
@@ -4894,22 +4876,22 @@ function renderOverview() {
   det.addEventListener('toggle', () => { ov.list = det.open; });
   det.appendChild(el('summary', '', `Por plataforma (${rows.length})`));
   const sorted = [...rows].sort((a, b) => (a.zeroKey || '9999').localeCompare(b.zeroKey || '9999') || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
-  sorted.forEach(r => {
-    const bad = r.minEnd !== null && r.minEnd < 0;
-    const line = el('div', `plan-ov-row${bad ? ' plan-ov-row-bad' : ''}`);
-    line.appendChild(el('span', 'plan-ov-name', r.name));
-    // (36) saque/sobra pelo FIM DO PLANO; a seta continua sendo hoje → na data
-    let fim = 'sem plano';
-    if (r.hasPlan && !r.lastBetKey) fim = 'plano sem dias à frente';
-    else if (r.zeroKey) fim = `zera ${fmtShort(r.zeroKey)}${r.residualC !== null && r.residualC < 0 ? ` · plano passa ${moneyC(-r.residualC)}` : ''}`;
-    else if (r.residualC !== null && r.residualC < 0) fim = `falta ${moneyC(-r.residualC)} em ${fmtShort(r.lastBetKey)}`;
-    else if (r.residualC !== null) fim = `sobra ${moneyC(r.residualC)} em ${fmtShort(r.lastBetKey)}`;
-    const zTxt = r.zeroPlanKeys && r.zeroPlanKeys.length ? ` · 🏧 ${r.zeroPlanKeys.map(fmtShort).join(', ')}` : ''; // (44)
-    line.appendChild(el('span', 'plan-ov-val', r.rollNow === null ? '—'
-      : `${moneyC(r.rollNow)} → ${r.projC === null ? '—' : moneyC(r.projC)} · ${fim}${zTxt}`));
-    det.appendChild(line);
+  // (51) em grupos; cada plataforma aparece em um só.
+  const groups = [
+    { id: 'over', label: '⚠️ Plano passa do Rollover', rows: sorted.filter(r => r.isOver).sort((a, b) => b.overPct - a.overPct) },
+    { id: 'zero', label: '✅ Zera no plano', rows: sorted.filter(r => !r.isOver && r.hasPlan && r.lastBetKey && r.zeroKey) },
+    { id: 'left', label: '🟡 Sobra Rollover no fim', rows: sorted.filter(r => !r.isOver && r.hasPlan && r.lastBetKey && !r.zeroKey) },
+    { id: 'none', label: '⏹ Sem dias à frente', rows: sorted.filter(r => !r.isOver && !(r.hasPlan && r.lastBetKey)) }
+  ];
+  groups.filter(g => g.rows.length).forEach(g => {
+    const gd = el('details', `plan-ov-group plan-ov-group-${g.id}`);
+    gd.open = ov.groups.has(g.id);
+    gd.addEventListener('toggle', () => { if (gd.open) ov.groups.add(g.id); else ov.groups.delete(g.id); });
+    gd.appendChild(el('summary', '', `${g.label} (${g.rows.length})`));
+    g.rows.forEach(r => gd.appendChild(overviewRow(r, until)));
+    det.appendChild(gd);
   });
-  det.appendChild(el('p', 'plan-hint', `A seta é hoje → ${fmtShort(until)}. "Zera / sobra / falta" é no fim do plano de cada uma.`));
+  det.appendChild(el('p', 'plan-hint', `A seta é hoje → ${fmtShort(until)}. "Zera" e "sobra" são no fim do plano de cada uma. O ⚠️ só aparece quando o plano passa de ${PLAN_OVER_WARN_PCT}% do que ainda vai apostar.`));
   box.appendChild(det);
 }
 
@@ -4935,7 +4917,6 @@ export function refreshPlanejador() {
   if (!mounted || loadStatus !== 'ok') return;
   world = computeWorld(findPlatform(form.platformId));
   renderCash();
-  renderCycles();
   syncInputs();
   renderPlatformInfo();
   renderCaution();

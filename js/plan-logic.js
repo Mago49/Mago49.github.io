@@ -1073,6 +1073,20 @@ export function isSignificantChange(beforeC, afterC) {
   return d >= UPDATE_MIN_DELTA_C && d * 100 >= UPDATE_MIN_DELTA_PCT * Math.max(a, 1);
 }
 
+// (51) Plano acima do Rollover: só vale avisar quando passa de 8% do que o
+// plano ainda vai apostar (decisão do usuário — centavos viravam aviso).
+// overC: quanto passa; plannedC: o que ainda será apostado (centavos).
+export const PLAN_OVER_WARN_PCT = 8;
+export function planOverPct(overC, plannedC) {
+  const over = Math.max(0, Math.round(Number(overC) || 0));
+  const base = Math.max(0, Math.round(Number(plannedC) || 0));
+  if (!over) return 0;
+  return base > 0 ? (over * 100) / base : Infinity;
+}
+export function isPlanOver(overC, plannedC) {
+  return planOverPct(overC, plannedC) > PLAN_OVER_WARN_PCT;
+}
+
 // (24) O que o plano salvo ainda prevê DEPOIS de hoje (centavos).
 export function plannedAfterC(planDoc, todayKey) {
   return (planDoc && Array.isArray(planDoc.days) ? planDoc.days : [])

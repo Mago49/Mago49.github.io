@@ -3158,3 +3158,24 @@ button.pu-why-row { cursor: pointer; }
 .wager-sort-note.graficos-note-warn {
   color: #b45309;
 }
+
+/* =====================================================================
+   (Planejador — Sub-entrega 51) PAINEL EM GRUPOS + CARDS RECOLHÍVEIS
+   Só acréscimos. .plan-ov-head também abre o 💼 Caixa do período e o
+   🚫 Não depositar agora (aba Misterioso).
+   ===================================================================== */
+.plan-ov-head { min-height: 44px; }
+.plan-ov-group { margin-top: 6px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 0 0.7rem; }
+.plan-ov-group > summary { min-height: 44px; display: flex; align-items: center; }
+.plan-ov-group > summary::before { content: '▸'; margin-right: 0.45rem; color: #64748b; }
+.plan-ov-group[open] > summary::before { content: '▾'; }
+.plan-ov-group > summary::-webkit-details-marker { display: none; }
+.plan-ov-group-over { border-color: #fca5a5; background: #fef2f2; }
+.plan-ov-group .plan-ov-row:last-child { border-bottom: 0; }
+.plan-ov-group .plan-ov-val { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.plan-ov-main { font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan-ov-end { color: #64748b; }
+.plan-ov-over { font-weight: 700; }
+.plan-ov-group .plan-ov-row-bad .plan-ov-val { color: inherit; }
+.plan-ov-group .plan-ov-over { color: #b91c1c; }
+.plan-ov-zero { min-height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; color: #1d4ed8; font: inherit; font-weight: 600; text-align: right; cursor: pointer; }
