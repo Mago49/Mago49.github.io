@@ -3,32 +3,33 @@
 > Mapa real de imports e banco, conferido arquivo por arquivo em 22–23/10/2026 (repo no commit `038d4ba`: 120 arquivos web + `firestore.rules` + 8 do bot).
 > Serve pra: (1) saber a ORDEM de envio dos arquivos, (2) saber, antes de mexer num arquivo, QUEM MAIS depende dele, (3) saber o que cada arquivo faz no BANCO.
 
+> **Atualizado em 02/01/2027** (commit `cd8be8e`): 125 arquivos web (`index.html`, 21 CSS, 103 JS). A pasta `teste/` foi removida por decisão do Pedro: o trabalho é feito direto na raiz.
+
 ## 1. Como usar neste projeto
 
 - O trabalho segue **por pacote** (seção 3). Cada pacote = uma etapa (uma view). P0 e P1 são lidos sempre que necessário.
-- A pasta `teste/` recebe o sistema INTEIRO no dia 1 (cópia). Os pacotes limitam o que é LIDO e ALTERADO em cada etapa — nunca ler o sistema todo.
+- O sistema em funcionamento é a **raiz** do repositório; não existe mais cópia de teste. Os pacotes limitam o que é LIDO e ALTERADO em cada etapa.
 - Antes de alterar um arquivo, olhe a coluna **"Usado também por"**. Se aparecer outro pacote, a mudança é **compartilhada**: avisar e conferir as outras views.
 - Fluxo de sempre: **Fase 1** discussão + lista de arquivos esperados → **Fase 2** análise e onde alterar (avisar se o arquivo já foi alterado antes) → **Fase 3** arquivo completo quando pedido/prudente. `node --check` antes de entregar. Sem prefixo `-new`.
 - **Nunca** mudar regra de negócio, cálculo financeiro ou estrutura do Firestore sem confirmação explícita.
-- **Fonte da verdade = repositório `Mago49/Mago49.github.io`** (público). Caminhos deste MANIFESTO são os do repo: `index.html`, `css/` (21), `js/` (98). Fora do repo: `firestore.rules` (console do Firebase) e `bot/` (repositório privado do bot, roda na VM).
+- **Fonte da verdade = repositório `Mago49/Mago49.github.io`** (público). Caminhos deste MANIFESTO são os do repo: `index.html`, `css/` (21), `js/` (103). Fora do repo: `firestore.rules` (console do Firebase) e `bot/` (repositório privado do bot, roda na VM).
 - Este MANIFESTO vive em `docs/MANIFESTO.md` e é atualizado ao fechar cada pacote (arquivo novo, import novo ou mudança de banco).
 
-## 2. Modo teste (tarja laranja) — regras
+## 2. Raiz única (produção) e SAFE_MODE — regras
 
-- Estrutura no repo: **raiz = produção** (intocada durante o trabalho) · **`teste/`** = cópia completa (`index.html`, `css/`, `js/`) com `SAFE_MODE = true` em `teste/js/dev-flags.js` → `mago49.github.io/teste/` · **`docs/`** = este MANIFESTO + fichas de entrada/fechamento.
-- Todos os caminhos do app são relativos (conferido): a cópia em `teste/` funciona sem mudar nada além do `dev-flags.js`. Mesmo domínio = mesmo login (não precisa logar de novo) e o mesmo `localStorage` (só 2 chaves de conveniência; sem cache offline do Firestore).
-- A tarja **MODO TESTE** aparece sozinha (`main.js` + `#safeModeBanner`).
-- **Promoção pra produção** = copiar os arquivos aprovados de `teste/` pra raiz, **NUNCA o `teste/js/dev-flags.js`** (com SAFE_MODE = true a produção pararia de gravar). Conferir `SAFE_MODE = false` na raiz depois de toda promoção.
-- Claude Code (Oficina) só commita dentro de `teste/` e `docs/`. Promoção pra raiz só com OK explícito do Pedro.
+- Estrutura no repo: **raiz = sistema em funcionamento** (`index.html`, `css/`, `js/`) · **`docs/`** = este MANIFESTO + fichas.
+- Tudo que entra na `main` vai pro ar com dado real. Por isso: alteração na raiz só depois do OK do Pedro, em branch, entregue por **pull request**.
+- Antes de entregar: `node --check` em todo JS alterado e teste das telas em navegador com **banco simulado** (nunca o banco real).
+- `js/dev-flags.js` fica SEMPRE com `SAFE_MODE = false` na `main` (com `true` a produção para de gravar). O recurso continua no código: com `true`, a tarja **MODO TESTE** aparece sozinha (`main.js` + `#safeModeBanner`).
 - **O que o SAFE_MODE bloqueia:** `writeBatch().commit()` e `deleteDoc` (embrulhados em `firebase-init.js`). Como TODO arquivo grava só por essas duas funções, nada chega ao banco. `batch.set(..., {merge:true})` e `batch.update` também passam pelo stub.
 - **O que NÃO é bloqueado:**
   - **Leituras** continuam ao vivo (dados reais da conta) — inclusive os 3 `onSnapshot` do Telegram.
   - **Bot do Telegram** grava pelo Admin SDK no servidor — fora do app, fora do SAFE_MODE.
   - `localStorage` (`planOvOpen`, `painelUltimoBackup`) e o **download do backup** (só leitura) funcionam normalmente.
-  - **Ler print (Gemini)**: funciona na pasta de teste porque o App Check é do domínio `mago49.github.io` (mesmo domínio). Não grava nada.
-- **Atenção:** em modo teste a memória muda e o banco não — depois de "salvar" algo no teste, **recarregar a página** volta ao estado real. Não comparar números entre telas depois de uma gravação simulada sem recarregar.
+  - **Ler print (Gemini)**: funciona no domínio `mago49.github.io` (App Check). Não grava nada.
+- **Atenção:** com SAFE_MODE = true a memória muda e o banco não — depois de "salvar" algo no teste, **recarregar a página** volta ao estado real. Não comparar números entre telas depois de uma gravação simulada sem recarregar.
 - **Regra de ouro pra arquivo novo:** gravar SÓ por `writeBatch`/`deleteDoc` importados de `firebase-init.js`. Nunca importar `setDoc`/`updateDoc`/`addDoc` direto do SDK (furaria o SAFE_MODE).
-- `firestore.rules` não é testado pela tarja: mudança de regra vai pro console e vale pros dois sistemas.
+- `firestore.rules` não fica no repo: mudança de regra é publicada no console do Firebase **ANTES** de subir o código que depende dela.
 - Admin do aviso global: UID fixo em `view-edicao.js` e em `firestore.rules`.
 
 ## 3. Ordem dos pacotes
@@ -43,14 +44,14 @@
 | **P5** | VIP | 11 | Traz o contexto de bônus (usado depois por Financeiro, Gráficos e Perfil). |
 | **P6** | Financeiro | 13 | A view mais sensível: grava já no mount. |
 | **P7** | Perfil | 6 |  |
-| **P8** | Gráficos A — Visão Geral, Análises, Total Apostado | 7 | Casca dos Gráficos + 3 abas. |
+| **P8** | Gráficos A — Visão Geral, Análises, Total Apostado | 9 | Casca dos Gráficos + 3 abas. |
 | **P9** | Gráficos B — Planejador, Misterioso, Calendário | 15 | Bloco acoplado: o Calendário importa o Planejador. Sempre juntos. |
-| **P10** | Gráficos C — Rotinas, 🏆 Grupos, Jogos | 4 |  |
+| **P10** | Gráficos C — Rotinas, 🏆 Grupos, 🔮 Futuro, Jogos | 7 |  |
 | **P11** | Telegram | 12 | Por último: fica desligado na versão da loja (TELEGRAM_FEATURE). |
-| | **Total** | **129** + este MANIFESTO | cada arquivo em exatamente 1 pacote (conferido por script) |
+| | **Total** | **134** + este MANIFESTO | cada arquivo em exatamente 1 pacote (conferido por script) |
 
 Ordem pensada do mais simples ao mais acoplado: as peças compartilhadas chegam com a primeira view que precisa delas, e nenhum arquivo depende de um pacote que ainda não chegou
-— exceções intencionais: `router.js` (P0) importa as 7 views, e `view-graficos.js` (P8) importa as abas de P9–P11. Isso não atrapalha: a pasta `teste/` tem tudo desde o dia 1.
+— exceções intencionais: `router.js` (P0) importa as 7 views, e `view-graficos.js` (P8) importa as abas de P9–P11. Isso não atrapalha: o repositório tem o sistema inteiro.
 
 ## P0 — Núcleo
 _Sempre no projeto. Base de toda conversa._
@@ -65,7 +66,7 @@ _Sempre no projeto. Base de toda conversa._
 | `js/firebase-init.js` ⚠️ | Porta única do banco: exporta db, auth, firebaseApp e as funções do SDK | dev-flags.js | ÚNICO initializeApp (painel1-b6ec2). writeBatch/deleteDoc embrulhados (SAFE_MODE = não grava) | P2, P3, P4, P5, P6, P7, P8, P9, P11 |
 | `js/auth-guard.js` | Login Google, carga inicial, EMPTY_READ_ANOMALY | firebase-init.js, state.js, utils.js, platforms-store.js, vip-bonus-template-store.js, vip-bonus-template-logic.js | lê platforms + vipBonusTemplates | só este pacote |
 | `js/utils.js` ⚠️ | formatCurrency, escapeHtml, showAppModal/Alert/Confirm (#appModal) | — | — | P2, P3, P4, P5, P6, P7, P8, P9, P10, P11 |
-| `js/platforms-store.js` ⚠️ | savePlatform (GUARDED_FIELDS + allowShrink + rev), deletePlatformDoc | firebase-init.js | platforms R/W/D + meta/initialized (sentinela) | P4, P5, P6, P8 |
+| `js/platforms-store.js` ⚠️ | savePlatform (GUARDED_FIELDS + allowShrink + rev), savePlatformConfirmed (Sub 49: espera o banco confirmar), deletePlatformDoc | firebase-init.js | platforms R/W/D + meta/initialized (sentinela) | P4, P5, P6, P8 |
 | `firestore.rules` | Segurança do banco (sobe no console do Firebase, não no GitHub Pages) | — | regras de TODAS as coleções + /announcements (raiz, UID admin fixo) | — |
 | `js/cycle-logic.js` ⚠️ | NÚCLEO DE NEGÓCIO: níveis/levelHistory, ciclo, emissões, VIP, LEVEL_INFO, colorForLevel (lê --level-N do CSS) | state.js, vip-bonus-template-logic.js | — (puro) | P1, P2, P3, P4, P5, P6, P7, P8, P9 |
 | `js/vip-bonus-template-logic.js` ⚠️ | Tabela VIP padrão, versões de template, validações | — | — (puro) | P5 |
@@ -194,12 +195,14 @@ _Casca dos Gráficos + 3 abas._
 
 | Arquivo | Papel | Importa | Banco | Usado também por |
 |---|---|---|---|---|
-| `js/view-graficos.js` ⚠️ | View Gráficos: 10 abas, Chart.js 4.4.4 por CDN (lazy) | state.js, utils.js, analytics-logic.js, bonus-context-store.js, daily-snapshot-store.js, ui-graficos-analise.js, ui-total-apostado.js, ui-planejador.js, ui-rotinas.js, ui-misterioso.js, ui-calendario-analytics.js, ui-game-catalog.js, ui-grupos.js, ui-telegram.js, dev-flags.js | GRAVA dailySnapshots | P0 |
+| `js/view-graficos.js` ⚠️ | View Gráficos: 11 abas, Chart.js 4.4.4 por CDN (lazy) | state.js, utils.js, analytics-logic.js, bonus-context-store.js, daily-snapshot-store.js, ui-graficos-analise.js, ui-total-apostado.js, ui-planejador.js, ui-rotinas.js, ui-misterioso.js, ui-calendario-analytics.js, ui-game-catalog.js, ui-grupos.js, ui-futuro.js, ui-telegram.js, dev-flags.js | GRAVA dailySnapshots | P0 |
 | `css/graficos.css` | Abas dos Gráficos + .plan-*, .cal-*, .rt-*, .gr-*, .gc-* (compartilhadas entre abas) | — | — | — |
 | `js/analytics-logic.js` | Visão Geral: KPIs, séries, ranking, heatmap | finance-logic.js, vip-history-store.js, bonus-ledger-logic.js | — (puro) | só este pacote |
 | `js/ui-graficos-analise.js` | Aba Análises | state.js, utils.js, finance-logic.js, daily-snapshot-store.js, analise-logic.js | lê dailySnapshots | só este pacote |
 | `js/analise-logic.js` | Períodos, caixa, RTP, previsão | finance-logic.js, bonus-ledger-logic.js | — (puro) | só este pacote |
-| `js/ui-total-apostado.js` | Aba Total Apostado (.wager-*) | state.js, utils.js, platforms-store.js, finance-logic.js, cycle-logic.js, ui-vip-change.js, wager-total-logic.js, wager-requirements-store.js | platforms (wagerAnchors, promoção) | só este pacote |
+| `js/ui-total-apostado.js` | Aba Total Apostado (.wager-*) | state.js, utils.js, platforms-store.js, ui-wager-batch.js, finance-logic.js, cycle-logic.js, ui-vip-change.js, wager-total-logic.js, wager-requirements-store.js | platforms (wagerAnchors, promoção) | só este pacote |
+| `js/ui-wager-batch.js` | 📋 Atualizar em lote (dentro do Total Apostado) — Sub 49 | state.js, utils.js, platforms-store.js, finance-logic.js, wager-batch-logic.js | platforms (wagerAnchors, uma por vez via savePlatformConfirmed) | só este pacote |
+| `js/wager-batch-logic.js` | Leitura da lista colada, prévia e execução do lote | wager-total-logic.js | — (puro; grava pela função recebida) | só este pacote |
 | `js/wager-requirements-store.js` ⚠️ | Tabelas de Aposta Necessária | firebase-init.js, state.js, wager-total-logic.js | wagerRequirements R/W/D | P9 |
 
 ## P9 — Gráficos B — Planejador, Misterioso, Calendário
@@ -223,13 +226,16 @@ _Bloco acoplado: o Calendário importa o Planejador. Sempre juntos._
 | `js/calendar-logic.js` ⚠️ | Planejado × real, aderência | finance-logic.js, cycle-logic.js, deposit-kinds.js, routine-logic.js, plan-logic.js, stop-reasons.js | — (puro) | P10 |
 | `js/ui-calendario-analytics.js` ⚠️ | Aba Calendário (analytics) — clica .graficos-tab-btn[data-tab=planejador] | state.js, utils.js, finance-logic.js, cycle-logic.js, calendar-logic.js, ui-planejador.js, plan-store.js, plan-logic.js, stop-reasons.js, plan-log-store.js, routine-store.js, routine-logic.js, deposit-kinds.js, game-catalog-logic.js | planLog, betPlans (🏁), plannerConfig/calendar+stopReasons, routineMarks | P8 |
 
-## P10 — Gráficos C — Rotinas, 🏆 Grupos, Jogos
+## P10 — Gráficos C — Rotinas, 🏆 Grupos, 🔮 Futuro, Jogos
 
 | Arquivo | Papel | Importa | Banco | Usado também por |
 |---|---|---|---|---|
 | `js/ui-rotinas.js` ⚠️ | Aba Rotinas (usa .sp-overlay de modals.css) | state.js, utils.js, finance-logic.js, wager-total-logic.js, routine-logic.js, routine-store.js, deposit-kinds.js, misterioso-logic.js, strategy-logic.js, newplatform-logic.js, plan-store.js | routines/routineLog/routineMarks/groupArchive via store | P8 |
 | `js/ui-grupos.js` ⚠️ | Aba 🏆 Grupos (usa .rt-*) | state.js, utils.js, finance-logic.js, group-compare-logic.js, routine-logic.js, routine-store.js, plan-store.js, plan-log-store.js | groupArchive W/D via store | P8 |
 | `js/group-compare-logic.js` | Ranking dos grupos | finance-logic.js, bonus-ledger-logic.js, calendar-logic.js | — (puro) | só este pacote |
+| `js/ui-futuro.js` ⚠️ | Aba 🔮 Futuro: cenários agendados de grupos/rotinas (só aplica quando o Pedro toca) — Sub 48 | state.js, finance-logic.js, utils.js, routine-logic.js, routine-store.js, future-setup-store.js, future-setup-logic.js | futureSetups via store; routines/groupArchive via routine-store ao aplicar | P8 |
+| `js/future-setup-store.js` | Cenários do Futuro | firebase-init.js, state.js, future-setup-logic.js | futureSetups R/W/D | só este pacote |
+| `js/future-setup-logic.js` | Validação, prévia e passos de aplicação | routine-logic.js | — (puro) | só este pacote |
 | `js/ui-game-catalog.js` ⚠️ | Aba Jogos (.gc-*) | state.js, utils.js, game-catalog-logic.js, game-catalog-store.js, ui-traits.js, traits-logic.js | gameCatalog/gameConfig via store | P8 |
 
 ## P11 — Telegram
@@ -272,6 +278,7 @@ _Por último: fica desligado na versão da loja (TELEGRAM_FEATURE)._
 | `planLog` | plan-log-store / plan-store ← Planejador, Calendário analytics | Grupos |
 | `routines, routineLog (só cria), routineMarks` | routine-store ← Rotinas, Calendário analytics (marcas) | Planejador, Grupos |
 | `groupArchive` | routine-store ← Rotinas (excluir 🏆), Grupos | — |
+| `futureSetups` | future-setup-store ← Futuro | — |
 | `telegramSources, telegramDays (só o campo excluded), telegramFeed (excluir)` | telegram-store ← Telegram | — |
 | `telegramDialogs, telegramFeed, telegramDays` | **bot (servidor, fora do SAFE_MODE)** | Telegram (ao vivo) |
 | `/announcements/current (raiz)` | announcement-store ← Edição (só admin) | Início |
@@ -292,7 +299,7 @@ Backup (`backup-logic.js` COLLECTIONS) leva todas as coleções acima **menos** 
 - **`ui-calendario-analytics` clica em `.graficos-tab-btn[data-tab="planejador"]`** e chama `requestPlanejadorFocus` — mudar as abas dos Gráficos exige ajustar os dois.
 - **Gráficos monta as abas sob demanda** (Chart.js lazy): as abas com gráfico precisam do painel VISÍVEL na hora de montar (canvas em painel oculto nasce com tamanho 0).
 - **Telegram**: 3 `onSnapshot` + timer de 60 s — todo redesenho precisa manter o desligamento no unmount.
-- **`view-financeiro` grava ao abrir** (fechamento automático de semanas). Em teste não grava, mas a tela mostra como se tivesse gravado até recarregar.
+- **`view-financeiro` grava ao abrir** (fechamento automático de semanas). Com SAFE_MODE = true não grava, mas a tela mostra como se tivesse gravado até recarregar.
 - **Segurança**: nome de plataforma, texto do usuário e texto do Telegram entram SEMPRE por `textContent`. Ao trocar layout, não passar dado do usuário por `innerHTML`.
 - **Celular primeiro**: botões ≥ 40–44 px de altura, sem arrastar-e-soltar (Edição usa ▲▼).
 
