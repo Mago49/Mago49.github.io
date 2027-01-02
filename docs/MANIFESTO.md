@@ -3,7 +3,7 @@
 > Mapa real de imports e banco, conferido arquivo por arquivo em 22–23/10/2026 (repo no commit `038d4ba`: 120 arquivos web + `firestore.rules` + 8 do bot).
 > Serve pra: (1) saber a ORDEM de envio dos arquivos, (2) saber, antes de mexer num arquivo, QUEM MAIS depende dele, (3) saber o que cada arquivo faz no BANCO.
 
-> **Atualizado em 02/01/2027** (commit `cd8be8e`): 125 arquivos web (`index.html`, 21 CSS, 103 JS). A pasta `teste/` foi removida por decisão do Pedro: o trabalho é feito direto na raiz.
+> **Atualizado em 02/01/2027** (commit `cd8be8e`): 126 arquivos web (`index.html`, 21 CSS, 104 JS). A pasta `teste/` foi removida por decisão do Pedro: o trabalho é feito direto na raiz.
 
 ## 1. Como usar neste projeto
 
@@ -12,7 +12,7 @@
 - Antes de alterar um arquivo, olhe a coluna **"Usado também por"**. Se aparecer outro pacote, a mudança é **compartilhada**: avisar e conferir as outras views.
 - Fluxo de sempre: **Fase 1** discussão + lista de arquivos esperados → **Fase 2** análise e onde alterar (avisar se o arquivo já foi alterado antes) → **Fase 3** arquivo completo quando pedido/prudente. `node --check` antes de entregar. Sem prefixo `-new`.
 - **Nunca** mudar regra de negócio, cálculo financeiro ou estrutura do Firestore sem confirmação explícita.
-- **Fonte da verdade = repositório `Mago49/Mago49.github.io`** (público). Caminhos deste MANIFESTO são os do repo: `index.html`, `css/` (21), `js/` (103). Fora do repo: `firestore.rules` (console do Firebase) e `bot/` (repositório privado do bot, roda na VM).
+- **Fonte da verdade = repositório `Mago49/Mago49.github.io`** (público). Caminhos deste MANIFESTO são os do repo: `index.html`, `css/` (21), `js/` (104). Fora do repo: `firestore.rules` (console do Firebase) e `bot/` (repositório privado do bot, roda na VM).
 - Este MANIFESTO vive em `docs/MANIFESTO.md` e é atualizado ao fechar cada pacote (arquivo novo, import novo ou mudança de banco).
 
 ## 2. Raiz única (produção) e SAFE_MODE — regras
@@ -44,11 +44,11 @@
 | **P5** | VIP | 11 | Traz o contexto de bônus (usado depois por Financeiro, Gráficos e Perfil). |
 | **P6** | Financeiro | 13 | A view mais sensível: grava já no mount. |
 | **P7** | Perfil | 6 |  |
-| **P8** | Gráficos A — Visão Geral, Análises, Total Apostado | 9 | Casca dos Gráficos + 3 abas. |
+| **P8** | Gráficos A — Visão Geral, Análises, Total Apostado | 10 | Casca dos Gráficos + 3 abas. |
 | **P9** | Gráficos B — Planejador, Misterioso, Calendário | 15 | Bloco acoplado: o Calendário importa o Planejador. Sempre juntos. |
 | **P10** | Gráficos C — Rotinas, 🏆 Grupos, 🔮 Futuro, Jogos | 7 |  |
 | **P11** | Telegram | 12 | Por último: fica desligado na versão da loja (TELEGRAM_FEATURE). |
-| | **Total** | **134** + este MANIFESTO | cada arquivo em exatamente 1 pacote (conferido por script) |
+| | **Total** | **135** + este MANIFESTO | cada arquivo em exatamente 1 pacote (conferido por script) |
 
 Ordem pensada do mais simples ao mais acoplado: as peças compartilhadas chegam com a primeira view que precisa delas, e nenhum arquivo depende de um pacote que ainda não chegou
 — exceções intencionais: `router.js` (P0) importa as 7 views, e `view-graficos.js` (P8) importa as abas de P9–P11. Isso não atrapalha: o repositório tem o sistema inteiro.
@@ -117,7 +117,7 @@ _View mais simples: calibra o padrão visual novo._
 | `js/card-customization-store.js` | Cor/marcador dos cards | firebase-init.js | meta/cardCustomization R/W | só este pacote |
 | `js/color-palette.js` | 30 tons + darkenColor | — | — | só este pacote |
 | `js/platform-sort.js` ⚠️ | sortPlatforms, filterAndSortForManage, SORT_MENU_OPTIONS | cycle-logic.js | — (puro) | P4, P6 |
-| `js/ui-sort.js` ⚠️ | Menu ⇅ Ordenar genérico (devolve cleanup) | platform-sort.js | — | P4, P6 |
+| `js/ui-sort.js` ⚠️ | Menu ⇅ Ordenar genérico (devolve cleanup) | platform-sort.js | — | P4, P6, P8 |
 | `css/calendar.css` | Calendário próprio (.mcal) | — | — | — |
 | `css/platform-cards.css` | .pcard | — | — | — |
 | `css/card-customization.css` | Personalização | — | — | — |
@@ -200,7 +200,8 @@ _Casca dos Gráficos + 3 abas._
 | `js/analytics-logic.js` | Visão Geral: KPIs, séries, ranking, heatmap | finance-logic.js, vip-history-store.js, bonus-ledger-logic.js | — (puro) | só este pacote |
 | `js/ui-graficos-analise.js` | Aba Análises | state.js, utils.js, finance-logic.js, daily-snapshot-store.js, analise-logic.js | lê dailySnapshots | só este pacote |
 | `js/analise-logic.js` | Períodos, caixa, RTP, previsão | finance-logic.js, bonus-ledger-logic.js | — (puro) | só este pacote |
-| `js/ui-total-apostado.js` | Aba Total Apostado (.wager-*) | state.js, utils.js, platforms-store.js, ui-wager-batch.js, finance-logic.js, cycle-logic.js, ui-vip-change.js, wager-total-logic.js, wager-requirements-store.js | platforms (wagerAnchors, promoção) | só este pacote |
+| `js/ui-total-apostado.js` | Aba Total Apostado (.wager-*) | state.js, utils.js, platforms-store.js, ui-wager-batch.js, ui-sort.js, wager-sort-logic.js, finance-logic.js, cycle-logic.js, ui-vip-change.js, wager-total-logic.js, wager-requirements-store.js | platforms (wagerAnchors, promoção) | só este pacote |
+| `js/wager-sort-logic.js` | ⇅ Ordenar do Total Apostado — Sub 50 | — | — (puro) | só este pacote |
 | `js/ui-wager-batch.js` | 📋 Atualizar em lote (dentro do Total Apostado) — Sub 49 | state.js, utils.js, platforms-store.js, finance-logic.js, wager-batch-logic.js | platforms (wagerAnchors, uma por vez via savePlatformConfirmed) | só este pacote |
 | `js/wager-batch-logic.js` | Leitura da lista colada, prévia e execução do lote | wager-total-logic.js | — (puro; grava pela função recebida) | só este pacote |
 | `js/wager-requirements-store.js` ⚠️ | Tabelas de Aposta Necessária | firebase-init.js, state.js, wager-total-logic.js | wagerRequirements R/W/D | P9 |

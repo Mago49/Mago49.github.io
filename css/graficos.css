@@ -3086,3 +3086,75 @@ button.pu-why-row { cursor: pointer; }
 .wb-skip { opacity: 0.65; }
 .wb-progress { margin: 0; font-weight: 700; }
 .wb-resultbox { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem 0.8rem; border-radius: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; }
+
+/* =====================================================================
+   (Total Apostado — Sub-entrega 50) APOSTADO/UPGRADE + ORDENAR
+   Só acréscimos. .wager-section: sem isto o menu aberto seria cortado
+   pelo overflow:hidden do .card-shell quando a lista é curta.
+   ===================================================================== */
+
+.wager-section {
+  position: relative;
+  z-index: 2;
+  overflow: visible;
+}
+
+.wager-toolbar {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.wager-toolbar > * {
+  flex: 1 1 0;
+}
+
+.wager-toolbar .sort-menu-toggle {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.wager-toolbar .wager-view-btn {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.wager-toolbar .sort-menu-dropdown {
+  left: auto;
+  right: 0;
+  width: min(320px, calc(100vw - 2.4rem));
+}
+
+.wager-toolbar .sort-menu-item {
+  min-height: 44px;
+}
+
+.wager-hide-switch {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.3rem 0.6rem;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wager-hide-switch input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}
+
+.wager-sort-note {
+  margin: 0.55rem 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.wager-sort-note.graficos-note-warn {
+  color: #b45309;
+}

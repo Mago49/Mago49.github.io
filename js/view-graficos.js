@@ -733,7 +733,10 @@ function applyGraficosTab(container, token) {
     } else {
       const root = container.querySelector('#graficosApostadoRoot');
       if (root) {
-        mountTotalApostado(root);
+        // (Sub-entrega 50) Ordenar por Saldo/Rollover usa o contexto de bônus.
+        mountTotalApostado(root, {
+          getBonusContext: () => ({ resolveCtx: resolveCtxForPlatform, confirmed: bonusContextConfirmed })
+        });
         apostadoMounted = true;
       }
     }
