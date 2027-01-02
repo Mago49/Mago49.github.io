@@ -12,6 +12,11 @@
 //   4) CONTENÇÃO — depósitos por tipo, mês a mês (gráfico), e o limite MENSAL
 //      dos 🎲 Depósitos de Aposta.
 //
+//   0) 🚫 NÃO DEPOSITAR AGORA (Sub-51, veio do Planejador) — plataformas com
+//      ciclo encerrado e a volta prevista, instáveis na virada do mês e as
+//      sem ciclo. Recolhido, com resumo. Os botões 🔁/📥 gravam
+//      platforms.cycleHistory pela própria ui-cycle-history.js.
+//
 // BANCO: só plan-store.js (documento plannerConfig/strategy). Leitura
 // estrita — falha = aba bloqueada com "Tentar de novo" (nunca grava em cima
 // do que não viu). Gravação espera o commit; a tela só muda depois.
@@ -37,6 +42,9 @@ import {
   BUDGET_MODES, CONTENTION_MONTHS, buildMisteriosoStrategy, computeDepositKindMonthly, computeContention, daysUntil
 } from './strategy-logic.js';
 import { formatMult } from './speed-logic.js';
+import { predictCycle, describePrediction, cycleState, nearMonthTurn } from './cycle-history-logic.js'; // (51)
+import { openCycleRebuildAll, openCycleTableImport } from './ui-cycle-history.js'; // (51)
+import { toLocalDateString } from './finance-logic.js'; // (51)
 import { loadPlannerData, isPlannerLoaded, getStrategySettings, saveStrategySettings, getStrategyPriority } from './plan-store.js';
 
 const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -51,6 +59,7 @@ let loadStatus = 'idle';
 let loadToken = 0;
 let chart = null;
 let showAllRank = false;
+let cyclesOpen = false;   // (51) 🚫 Não depositar agora — abre recolhido (sessão)
 let draftBudget = null;   // texto digitado (null = mostra o salvo)
 let draftLimit = null;
 let draftMode = null;     // modo escolhido e ainda não salvo
@@ -132,7 +141,9 @@ function renderSkeleton() {
     <p id="msLoadNote" class="graficos-note app-hidden"></p>
     <button type="button" id="msRetry" class="bet-manage-btn app-hidden" style="margin:0.6rem 1.1rem 0;">Tentar de novo</button>
     <div id="msMain" class="ms-main app-hidden">
-      <section class="card-shell graficos-section" aria-label="Orçamento do Misterioso">
+      <section id="msCycles" class="card-shell graficos-section plan-ov" aria-label="Não depositar agora"></section>
+
+      <section class="card-shell graficos-section" aria-label="Orçamento do Misterioso" style="margin-top:1.1rem;">
         <div class="section-heading" style="padding:0 0 0.8rem;">
           <div>
             <h2>🎁 Orçamento do Misterioso</h2>
@@ -237,11 +248,81 @@ function computeAll() {
 
 function renderAll() {
   if (!mounted || loadStatus !== 'ok') return;
+  renderCycles(); // (51)
   const data = computeAll();
   renderBudget(data);
   renderPlan(data);
   renderRanking(data);
   renderContention(data);
+}
+
+// ---------- 0) 🚫 não depositar agora (Sub-51) ----------
+
+function renderCycles() {
+  const box = $('msCycles');
+  if (!box) return;
+  box.replaceChildren();
+  const t = toLocalDateString(new Date());
+  const ended = [];
+  const unstableNow = [];
+  const noCycle = [];
+  [...(state.platforms || [])]
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR', { numeric: true }))
+    .forEach(p => {
+      const st = cycleState(p);
+      if (st === 'no') { noCycle.push(p.name); return; }
+      const pred = predictCycle(p, t);
+      if (p.cycleEnded) ended.push({ p, pred });
+      else if (st === 'unstable' && nearMonthTurn(t)) unstableNow.push(p.name);
+    });
+  const nextReturn = ended.map(x => x.pred.expectedReturnKey).filter(k => k && k >= t).sort()[0] || null;
+  const summary = [
+    ended.length ? `⏸ ${ended.length} fora do ciclo` : 'nenhuma fora do ciclo',
+    nextReturn ? `próxima volta ${fmtShort(nextReturn)}` : '',
+    unstableNow.length ? `⚠️ ${unstableNow.length} instável(is)` : ''
+  ].filter(Boolean).join(' · ');
+
+  const head = el('button', 'plan-ov-head');
+  head.type = 'button';
+  head.setAttribute('aria-expanded', cyclesOpen ? 'true' : 'false');
+  head.appendChild(el('span', 'plan-ov-title', '🚫 Não depositar agora'));
+  head.appendChild(el('span', 'plan-ov-sum', `${summary} ${cyclesOpen ? '▴' : '▾'}`));
+  head.addEventListener('click', () => { cyclesOpen = !cyclesOpen; renderCycles(); });
+  box.appendChild(head);
+  if (!cyclesOpen) return;
+
+  box.appendChild(el('p', 'plan-hint', 'Ciclo encerrado: o plano continua apostando; as rotinas de depósito ficam ⏸ pausadas até a volta (dá pra depositar mesmo assim na aba Rotinas ou no Calendário).'));
+  const list = el('div', 'cash-list');
+  if (!ended.length && !unstableNow.length) list.appendChild(el('p', 'plan-hint', 'Nenhuma plataforma fora do ciclo agora.'));
+  const row = (cls, label, note) => {
+    const r = el('div', `cash-row ${cls}`);
+    r.appendChild(el('span', 'cash-row-label', label));
+    r.appendChild(el('span', 'cash-row-note', note));
+    list.appendChild(r);
+  };
+  ended.forEach(({ p, pred }) => row('cycle-row-ended', `⏸ ${p.name}`, describePrediction(pred, fmtShort)));
+  if (unstableNow.length) row('cycle-row-unstable', '⚠️ Instáveis — virada do mês', unstableNow.join(', '));
+  if (noCycle.length) list.appendChild(el('p', 'plan-hint', `🚫 Sem ciclo do Misterioso (operam normal, fora do Misterioso): ${noCycle.join(', ')}`));
+  box.appendChild(list);
+
+  // Mudou o histórico de ciclos: redesenha a aba. O Planejador relê sozinho
+  // ao voltar pra ele (refreshPlanejador).
+  const actions = el('div', 'plan-actions cycle-actions');
+  const action = (label, open) => {
+    const b = button(label, 'bet-manage-btn', async () => {
+      b.disabled = true;
+      try {
+        const r = await open();
+        if (r.changed && mounted) renderAll();
+      } finally {
+        b.disabled = false;
+      }
+    });
+    actions.appendChild(b);
+  };
+  action('🔁 Reconstruir ciclos pelas fotos diárias', openCycleRebuildAll);
+  action('📥 Colar tabela de ciclos', openCycleTableImport);
+  box.appendChild(actions);
 }
 
 // ---------- 1) orçamento ----------
