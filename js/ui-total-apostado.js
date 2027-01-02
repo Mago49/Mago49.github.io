@@ -33,6 +33,16 @@
 //   do dia no lugar). Nunca rebaixa.
 // - Editor das tabelas no fim da aba (Padrão + cada template VIP).
 
+// === (Sub-entrega 50) APOSTADO/UPGRADE + ORDENAR ===
+// - Botão 🎲 Apostado / ⬆️ Upgrade: troca o número da linha entre o total
+//   apostado e quanto falta pro próximo nível. Só exibição.
+// - ⇅ Ordenar (wager-sort-logic.js, puro; menu de ui-sort.js) com o
+//   interruptor "Esconder quem não entra" DENTRO do menu, desligado por
+//   padrão. A busca vale junto. NADA disto grava no banco.
+// - Saldo/Rollover ao vivo dependem do contexto de bônus (Obrigado/
+//   Misterioso) lido pelos Gráficos: sem ele confirmado, a ordem por Saldo/
+//   Rollover não é aplicada e a tela avisa (nunca ordena por número errado).
+
 // (Sub-entrega 12) "Promover" pergunta se o bônus VIP de hoje já foi
 // recebido (ui-vip-change.js): já recebeu = vale a partir de amanhã.
 
@@ -40,7 +50,9 @@ import { state } from './state.js';
 import { formatCurrency, showAppAlert, showAppConfirm } from './utils.js';
 import { savePlatform } from './platforms-store.js';
 import { mountWagerBatch, unmountWagerBatch, isWagerBatchBusy } from './ui-wager-batch.js'; // (Sub-entrega 49) lote
-import { toLocalDateTimeString } from './finance-logic.js';
+import { toLocalDateTimeString, computeLiveBalance, computeRolloverLive } from './finance-logic.js';
+import { initSortMenu } from './ui-sort.js'; // (50)
+import { WAGER_SORT_OPTIONS, sortWagerRows, wagerSortNeeds } from './wager-sort-logic.js'; // (50)
 import { getCurrentVipTemplateId, recordLevelChange, BET_MINIMUM_BY_LEVEL, getVipChangeDate } from './cycle-logic.js';
 import { askVipChangeTiming, describeVipChangeDay } from './ui-vip-change.js'; // (Sub-entrega 12)
 import {
@@ -65,6 +77,13 @@ const openIds = new Set(); // acordeões abertos (sessão)
 let reqStatus = 'idle'; // 'idle' | 'loading' | 'ok' | 'error'
 let reqLoadToken = 0;
 let tablesOpen = false;  // editor das tabelas aberto (sessão)
+
+// (Sub-entrega 50)
+let showUpgrade = false;   // false = 🎲 Apostado; true = ⬆️ Upgrade (sessão)
+let hideUnmatched = false; // interruptor do menu Ordenar — desligado por padrão (sessão)
+let sortMode = null;       // value de WAGER_SORT_OPTIONS ou null (Padrão) — volta ao Padrão ao reabrir
+let sortCleanup = null;    // tira o listener do menu no unmount
+let getBonusContext = null; // () => ({ resolveCtx, confirmed }) — vem de view-graficos.js
 
 // ---------- helpers ----------
 
@@ -131,7 +150,7 @@ function getLevelInfo(platform, row) {
 
 function renderSkeleton() {
   rootEl.innerHTML = `
-    <section class="card-shell graficos-section" aria-label="Total apostado por plataforma">
+    <section class="card-shell graficos-section wager-section" aria-label="Total apostado por plataforma">
       <div class="section-heading" style="padding:0 0 0.9rem;">
         <div>
           <h2>Total Apostado</h2>
@@ -146,6 +165,14 @@ function renderSkeleton() {
       </div>
       <div class="wager-search-wrap">
         <input type="search" id="wagerSearch" placeholder="Buscar plataforma" aria-label="Buscar plataforma" />
+        <div class="wager-toolbar">
+          <button type="button" id="wagerViewBtn" class="sort-menu-toggle wager-view-btn"></button>
+          <div class="sort-menu">
+            <button type="button" id="wagerSortBtn" class="sort-menu-toggle" aria-expanded="false">⇅ Ordenar</button>
+            <div class="sort-menu-dropdown" id="wagerSortDropdown"></div>
+          </div>
+        </div>
+        <p id="wagerSortNote" class="wager-sort-note app-hidden" role="status"></p>
       </div>
       <div id="wagerList" class="wager-list" role="list"></div>
     </section>
@@ -173,6 +200,8 @@ function renderSkeleton() {
     });
   }
 
+  initToolbar(); // (50)
+
   const retry = rootEl.querySelector('#wagerReqRetry');
   if (retry) retry.addEventListener('click', () => loadRequirements(true));
 
@@ -188,6 +217,118 @@ function renderSkeleton() {
   mountWagerBatch(rootEl.querySelector('#wagerBatchRoot'), {
     onDone: () => { if (mounted) renderList(); }
   });
+}
+
+// ---------- (Sub-entrega 50) Apostado/Upgrade + Ordenar ----------
+
+function paintViewButton() {
+  const btn = rootEl && rootEl.querySelector('#wagerViewBtn');
+  if (!btn) return;
+  btn.textContent = showUpgrade ? '⬆️ Upgrade' : '🎲 Apostado';
+  btn.setAttribute('aria-label', showUpgrade
+    ? 'Mostrando quanto falta pro próximo nível. Tocar mostra o total apostado.'
+    : 'Mostrando o total apostado. Tocar mostra quanto falta pro próximo nível.');
+}
+
+// O menu (ui-sort.js) redesenha as opções a cada escolha — o interruptor é
+// recolocado no fim dele depois de cada redesenho.
+function buildHideSwitch() {
+  const label = el('label', 'wager-hide-switch');
+  const input = el('input');
+  input.type = 'checkbox';
+  input.checked = hideUnmatched;
+  input.addEventListener('change', () => {
+    hideUnmatched = input.checked;
+    renderList();
+  });
+  label.append(input, el('span', '', 'Esconder quem não entra na opção'));
+  return label;
+}
+
+function initToolbar() {
+  const viewBtn = rootEl.querySelector('#wagerViewBtn');
+  if (viewBtn) {
+    viewBtn.addEventListener('click', () => {
+      showUpgrade = !showUpgrade;
+      paintViewButton();
+      renderList();
+    });
+  }
+  paintViewButton();
+
+  const dropdown = rootEl.querySelector('#wagerSortDropdown');
+  const hideSwitch = buildHideSwitch();
+  sortCleanup = initSortMenu({
+    buttonId: 'wagerSortBtn',
+    dropdownId: 'wagerSortDropdown',
+    options: WAGER_SORT_OPTIONS,
+    onChange: mode => {
+      sortMode = mode;
+      if (dropdown) dropdown.appendChild(hideSwitch);
+      renderList();
+    }
+  });
+  if (dropdown) dropdown.appendChild(hideSwitch);
+}
+
+// Junta à linha só os números que a ordem escolhida usa (Saldo e Rollover
+// são simulações: não calcular à toa).
+function withSortMetrics(row, needs, ctxInfo, now) {
+  const p = findPlatform(row.id);
+  const out = {
+    ...row,
+    group: p ? p.group : null,
+    active: !!(p && p.lastResetDate && !p.cycleEnded),
+    missing: null, maxed: false, saldo: null, rollover: null
+  };
+  if (needs === 'tables') {
+    const info = getLevelInfo(p, row);
+    if (info) { out.missing = info.lv.missing; out.maxed = info.lv.maxed; }
+  }
+  if (needs === 'context' && p) {
+    const ctx = ctxInfo.resolveCtx(p) || {};
+    if (sortMode.startsWith('saldo')) out.saldo = computeLiveBalance(p, now, ctx);
+    else out.rollover = computeRolloverLive(p, now, ctx);
+  }
+  return out;
+}
+
+// Aplica o Ordenar. Se falta algo pra calcular, mantém a ordem Padrão e avisa.
+function applySort(rows) {
+  const needs = wagerSortNeeds(sortMode);
+  const ctxInfo = getBonusContext ? getBonusContext() : null;
+  const option = WAGER_SORT_OPTIONS.find(o => o.value === sortMode);
+  let blocked = '';
+  if (needs === 'tables' && reqStatus !== 'ok') {
+    blocked = reqStatus === 'error'
+      ? 'As tabelas de Aposta Necessária não carregaram — use "Tentar de novo" acima. Lista na ordem Padrão.'
+      : 'Carregando as tabelas de Aposta Necessária… Lista na ordem Padrão por enquanto.';
+  }
+  if (needs === 'context' && !(ctxInfo && ctxInfo.confirmed)) {
+    blocked = 'Obrigado/Misterioso não carregaram, então Saldo e Rollover sairiam errados. Lista na ordem Padrão — recarregue a página.';
+  }
+
+  const now = new Date();
+  const result = blocked
+    ? { rows, hidden: 0 }
+    : sortWagerRows(rows.map(r => withSortMetrics(r, needs, ctxInfo, now)), sortMode, hideUnmatched);
+
+  const note = rootEl.querySelector('#wagerSortNote');
+  if (note) {
+    let text = blocked;
+    if (!text && option) text = `Ordem: ${option.label}${result.hidden ? ` · ${result.hidden} escondida(s)` : ''}`;
+    note.textContent = text;
+    note.classList.toggle('graficos-note-warn', !!blocked);
+    note.classList.toggle('app-hidden', !text);
+  }
+  return result;
+}
+
+// Número da direita na linha: total apostado ou quanto falta.
+function rowMainText(row, info) {
+  if (!showUpgrade) return formatCurrency(row.total);
+  if (!info) return '—';
+  return info.lv.maxed ? 'Nível máximo' : `${formatCurrency(info.lv.missing)} → V${info.lv.nextLevel}`;
 }
 
 // ---------- (Sub-entrega 4) carga das tabelas ----------
@@ -443,6 +584,9 @@ function buildRow(row) {
   left.appendChild(el('span', 'wager-row-name', row.name));
   left.appendChild(el('span', `wager-row-sub${row.hasAnchor ? '' : ' wager-row-sub-warn'}`,
     row.hasAnchor ? `desde ${fmtDateTime(row.anchor.at)}` : 'sem referência'));
+  // (50) ordem por Saldo/Rollover: mostra o valor que definiu a posição.
+  if (row.saldo !== null && row.saldo !== undefined) left.appendChild(el('span', 'wager-row-sub', `Saldo ${formatCurrency(row.saldo)}`));
+  if (row.rollover !== null && row.rollover !== undefined) left.appendChild(el('span', 'wager-row-sub', `Rollover ${formatCurrency(row.rollover)}`));
   header.appendChild(left);
 
   const right = el('span', 'wager-row-right');
@@ -454,7 +598,7 @@ function buildRow(row) {
     badge.title = canPromote ? 'Pronta pra promover' : 'Nível pelo apostado';
     right.appendChild(badge);
   }
-  right.appendChild(el('span', 'wager-row-total', formatCurrency(row.total)));
+  right.appendChild(el('span', 'wager-row-total', rowMainText(row, info))); // (50)
   right.appendChild(el('span', 'wager-row-chevron', '▾'));
   header.appendChild(right);
 
@@ -487,10 +631,13 @@ function renderList() {
   listEl.replaceChildren();
 
   const q = searchTerm.trim().toLowerCase();
-  const rows = q ? data.rows.filter(r => String(r.name).toLowerCase().includes(q)) : data.rows;
+  const found = q ? data.rows.filter(r => String(r.name).toLowerCase().includes(q)) : data.rows;
+  const { rows, hidden } = applySort(found); // (50)
 
   if (rows.length === 0) {
-    listEl.appendChild(el('p', 'graficos-note', data.rows.length === 0 ? 'Nenhuma plataforma cadastrada.' : 'Nenhuma plataforma encontrada.'));
+    listEl.appendChild(el('p', 'graficos-note', data.rows.length === 0
+      ? 'Nenhuma plataforma cadastrada.'
+      : (hidden ? 'Nenhuma plataforma entra nesta opção. Desligue "Esconder quem não entra" no Ordenar.' : 'Nenhuma plataforma encontrada.')));
     return;
   }
   rows.forEach(row => listEl.appendChild(buildRow(row)));
@@ -813,11 +960,14 @@ async function onPromote(platformId, targetLevel, btn) {
 
 // ---------- API pública (view-graficos.js) ----------
 
-export function mountTotalApostado(root) {
+// (50) opts.getBonusContext: () => ({ resolveCtx, confirmed }) — lido na hora
+// de ordenar, pra valer sempre o contexto mais recente dos Gráficos.
+export function mountTotalApostado(root, opts = {}) {
   if (!root) return;
   unmountTotalApostado();
   rootEl = root;
   mounted = true;
+  getBonusContext = typeof opts.getBonusContext === 'function' ? opts.getBonusContext : null; // (50)
   renderSkeleton();
   renderList();
   renderTables();
@@ -833,6 +983,9 @@ export function refreshTotalApostado() {
 
 export function unmountTotalApostado() {
   reqLoadToken++; // descarta leitura das tabelas ainda em andamento
+  if (sortCleanup) { sortCleanup(); sortCleanup = null; } // (50)
+  sortMode = null; // o menu reabre no Padrão
+  getBonusContext = null;
   unmountWagerBatch(); // (49) o lote em andamento (se houver) segue até o fim
   mounted = false;
   rootEl = null;

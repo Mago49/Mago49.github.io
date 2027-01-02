@@ -166,10 +166,12 @@ export function vipCollectQuestion(betNumber) {
 //   número -> R escolhido; null -> cancelado (nada é gravado).
 // Visual: mesmo mini-contêiner (.deposit-kind-*), sem CSS nova.
 
+import { ROLLOVER_SCALE_MAX } from './bonus-ledger-logic.js'; // (R até 800x)
+
 const SCALE_OPTIONS = Object.freeze([
   Object.freeze({ id: 0, emoji: '🚫', label: 'Sem rollover', hint: 'O bônus soma no Saldo, mas o Rollover não muda.', color: '#15803d' }),
   Object.freeze({ id: 1, emoji: '1️⃣', label: '1:1', hint: 'O bônus entra inteiro no Rollover.', color: '#2563eb' }),
-  Object.freeze({ id: 'other', emoji: '✏️', label: 'Outro R', hint: 'Multiplicador de 0 a 100 (ex.: 3 = 3× o bônus no Rollover).', color: '#7c3aed' })
+  Object.freeze({ id: 'other', emoji: '✏️', label: 'Outro R', hint: `Multiplicador de 0 a ${ROLLOVER_SCALE_MAX} (ex.: 3 = 3× o bônus no Rollover).`, color: '#7c3aed' })
 ]);
 
 function scaleLabel(s) {
@@ -207,7 +209,7 @@ export function askVipScale({ title = '🎁 VIP diário — veio com rollover?',
       box.appendChild(sub);
     }
 
-    const last = lastScale === null || lastScale === undefined ? null : Math.max(0, Math.min(100, Math.round(Number(lastScale) || 0)));
+    const last = lastScale === null || lastScale === undefined ? null : Math.max(0, Math.min(ROLLOVER_SCALE_MAX, Math.round(Number(lastScale) || 0)));
     const n = document.createElement('p');
     n.className = 'deposit-history-note';
     n.style.margin = '0';
@@ -227,12 +229,12 @@ export function askVipScale({ title = '🎁 VIP diário — veio com rollover?',
     const otherInput = document.createElement('input');
     otherInput.type = 'number';
     otherInput.min = '0';
-    otherInput.max = '100';
+    otherInput.max = String(ROLLOVER_SCALE_MAX);
     otherInput.step = '1';
     otherInput.inputMode = 'numeric';
     otherInput.className = 'history-value-input';
-    otherInput.placeholder = 'R (0 a 100)';
-    otherInput.setAttribute('aria-label', 'Escala do Rollover (0 a 100)');
+    otherInput.placeholder = `R (0 a ${ROLLOVER_SCALE_MAX})`;
+    otherInput.setAttribute('aria-label', `Escala do Rollover (0 a ${ROLLOVER_SCALE_MAX})`);
     if (last !== null && last !== 0 && last !== 1) otherInput.value = String(last);
     const otherOk = document.createElement('button');
     otherOk.type = 'button';
@@ -270,8 +272,8 @@ export function askVipScale({ title = '🎁 VIP diário — veio com rollover?',
 
     function confirmOther() {
       const v = parseInt(otherInput.value, 10);
-      if (!Number.isFinite(v) || v < 0 || v > 100) {
-        otherInput.setCustomValidity('Digite um número inteiro de 0 a 100.');
+      if (!Number.isFinite(v) || v < 0 || v > ROLLOVER_SCALE_MAX) {
+        otherInput.setCustomValidity(`Digite um número inteiro de 0 a ${ROLLOVER_SCALE_MAX}.`);
         otherInput.reportValidity();
         return;
       }

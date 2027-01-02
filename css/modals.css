@@ -735,6 +735,28 @@
   font-weight: 800;
 }
 
+/* (R até 800x) o número do R é tocável: abre o campo pra digitar. */
+.bc-scale-typable {
+  cursor: pointer;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.bc-scale-input {
+  width: 4.4rem;
+  min-height: 40px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+}
+
 .bc-scale .bc-v {
   margin-left: auto;
 }

@@ -101,7 +101,7 @@
 // === (Sub-entrega 14) ESCALA DO ROLLOVER POR BÔNUS (botão R) ===
 // Escala 0 = "sem rollover": o bônus soma no Saldo e no bônus recebido,
 // mas NÃO no Rollover (bônus que a plataforma dá de presente, sem exigir
-// aposta). Vale de 0 a 100 em todo lugar que tem R.
+// aposta). Vale de 0 a 800 (ROLLOVER_SCALE_MAX) em todo lugar que tem R.
 //   - Fórmula (VIP diário/semanal/mensal, Obrigado, Misterioso): 1:1 por
 //     padrão; o R de cada item no "Bônus da semana" grava
 //     platform.bonusScales = [{ id, dayKey, type, scale, updatedAt }].
