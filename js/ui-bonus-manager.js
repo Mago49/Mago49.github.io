@@ -45,6 +45,8 @@ import {
 import { openRolloverAdjust, openBatchCheck, openRolloverReview } from './ui-rollover-adjust.js'; // (Sub-entrega 17 · 41)
 import { computeLiveBalance, computeRolloverLive } from './finance-logic.js'; // (41) saldo/rollover ao vivo no card
 import { parseMoneyInput } from './wager-total-logic.js';
+import { ROLLOVER_SCALE_MAX } from './bonus-ledger-logic.js'; // (R até 800x)
+import { makeScaleTypable } from './ui-bonus-split.js';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const PAGE = 7;
@@ -231,22 +233,23 @@ export function openBonusManager({ resolveCtx = () => ({}), focusPlatformId = nu
   // (14) Linha do R no próprio item: Rollover [−] N:1 [+] (0 = sem rollover).
   // Devolve o elemento e um getter da escala escolhida.
   function scaleStepper(initial) {
-    let sc = Math.max(0, Math.min(100, Number(initial) || 0));
+    let sc = Math.max(0, Math.min(ROLLOVER_SCALE_MAX, Number(initial) || 0));
     const val = el('span', 'bm-item-value', scaleLabel(sc));
     const minus = btn('−', 'bc-step', () => set(sc - 1));
     const plus = btn('+', 'bc-step', () => set(sc + 1));
     minus.setAttribute('aria-label', 'Diminuir escala do Rollover (0 = sem rollover)');
     plus.setAttribute('aria-label', 'Aumentar escala do Rollover');
     function set(n) {
-      sc = Math.max(0, Math.min(100, Math.round(n)));
+      sc = Math.max(0, Math.min(ROLLOVER_SCALE_MAX, Math.round(n)));
       val.textContent = scaleLabel(sc);
       minus.disabled = sc <= 0;
-      plus.disabled = sc >= 100;
+      plus.disabled = sc >= ROLLOVER_SCALE_MAX;
     }
     set(sc);
     const box = el('div', 'bc-scale');
     box.style.flexBasis = '100%';
     box.append(el('span', 'bm-item-type', 'Rollover'), minus, val, plus);
+    makeScaleTypable(val, () => sc, set);
     return { box, get: () => sc };
   }
 

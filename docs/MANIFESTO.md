@@ -133,7 +133,7 @@ _Traz várias peças compartilhadas (tipos de depósito, ciclos, 🧬, fotos di�
 | `js/ui-platform-manage.js` | Acordeão: Ações / Dados / Códigos / 🧬; Fim, Reinício, depósito, histórico | state.js, utils.js, cycle-logic.js, ui-vip-change.js, platforms-store.js, platform-sort.js, ui-sort.js, user-preferences-store.js, deposit-kinds.js, bonus-ledger-logic.js, finance-logic.js, ui-traits.js, cycle-history-logic.js, ui-cycle-history.js | platforms (savePlatform/deletePlatformDoc, allowShrink deposits/depositLog), meta/preferences | só este pacote |
 | `js/user-preferences-store.js` ⚠️ | Ordem manual + visibilidade de badges | firebase-init.js | meta/preferences R/W (merge) | P6 |
 | `js/deposit-kinds.js` ⚠️ | Tipos de depósito + seletor (.deposit-kind-*, .bc-*) | ui-bonus-split.js | — | P6, P9, P10 |
-| `js/ui-bonus-split.js` ⚠️ | Editor ➗ Dividir | — | — | P5, P6 |
+| `js/ui-bonus-split.js` ⚠️ | Editor ➗ Dividir | bonus-ledger-logic.js | — | P5, P6 |
 | `js/ui-vip-change.js` ⚠️ | Pergunta "Já recebeu o bônus VIP de hoje?" (usa .deposit-kind-*) | — | — | P5, P8 |
 | `js/ui-traits.js` ⚠️ | 🧬 seção da Edição + editor de etiquetas (Jogos) | state.js, traits-logic.js, traits-store.js | platformTraits via store | P10 |
 | `js/traits-logic.js` ⚠️ | Etiquetas/texto | — | — (puro) | P6, P10 |
@@ -156,8 +156,8 @@ _Traz o contexto de bônus (usado depois por Financeiro, Gráficos e Perfil)._
 | `js/misterioso-template-import.js` | Colar 8 linhas | misterioso-logic.js | — (puro) | só este pacote |
 | `js/vip-history-store.js` ⚠️ | Fechamento mensal VIP | firebase-init.js, cycle-logic.js, misterioso-logic.js, vip-obrigado-store.js, vip-misterioso-store.js | vipHistory (só cria) | P8 |
 | `js/bonus-context-store.js` ⚠️ | loadBonusContextStrict / resolveCtx (VIP, Financeiro, Gráficos, Perfil) | vip-obrigado-store.js, vip-misterioso-store.js | só leitura estrita | P6, P7, P8 |
-| `js/ui-bonus-manager.js` ⚠️ | 🧾 Bônus da semana (.bm-*) — VIP e Financeiro | state.js, utils.js, platforms-store.js, balance-check-logic.js, ui-rollover-adjust.js, finance-logic.js, wager-total-logic.js | platforms | P6 |
-| `js/ui-rollover-adjust.js` | ⬇️ abatido, 📋 conferência em lote, 🧹 revisar ajustes | state.js, utils.js, platforms-store.js, finance-logic.js, balance-check-logic.js, ui-bonus-split.js | platforms (lote) | só este pacote |
+| `js/ui-bonus-manager.js` ⚠️ | 🧾 Bônus da semana (.bm-*) — VIP e Financeiro | state.js, utils.js, platforms-store.js, balance-check-logic.js, ui-rollover-adjust.js, finance-logic.js, wager-total-logic.js, bonus-ledger-logic.js, ui-bonus-split.js | platforms | P6 |
+| `js/ui-rollover-adjust.js` | ⬇️ abatido, 📋 conferência em lote, 🧹 revisar ajustes | state.js, utils.js, platforms-store.js, finance-logic.js, balance-check-logic.js, ui-bonus-split.js, bonus-ledger-logic.js | platforms (lote) | só este pacote |
 | `css/vip.css` | Painel VIP | — | — | — |
 
 ## P6 — Financeiro
@@ -167,8 +167,8 @@ _A view mais sensível: grava já no mount._
 |---|---|---|---|---|
 | `js/view-financeiro.js` ⚠️ | View Financeiro | state.js, ui-finance-panel.js, finance-logic.js, platforms-store.js, utils.js, bonus-context-store.js, user-preferences-store.js | GRAVA no mount (autoCloseOverdueWeeks + savePlatform) | P0 |
 | `js/ui-finance-panel.js` | Painel Geral + acordeão por plataforma (MUITO GRANDE ~100 KB) | state.js, utils.js, cycle-logic.js, finance-logic.js, bonus-ledger-logic.js, user-preferences-store.js, platforms-store.js, finance-spreadsheet-import.js, platform-sort.js, ui-sort.js, daily-snapshot-store.js, deposit-kinds.js, ui-vip-collect.js, ui-bonus-split.js, ui-balance-check.js, ui-bet-entry.js, bet-batch-logic.js, game-catalog-logic.js, game-catalog-store.js, ui-bonus-manager.js, balance-check-logic.js | platforms (depósito, saque, aposta, bônus, semanas, fases, backfill), dailySnapshots, preferences | só este pacote |
-| `js/ui-balance-check.js` | Conferência de saldo (.bc-*) | utils.js, ui-bonus-split.js, balance-check-logic.js | muta; quem chama grava | só este pacote |
-| `js/ui-vip-collect.js` | Pergunta VIP coletado | — | — | só este pacote |
+| `js/ui-balance-check.js` | Conferência de saldo (.bc-*) | utils.js, ui-bonus-split.js, balance-check-logic.js, bonus-ledger-logic.js | muta; quem chama grava | só este pacote |
+| `js/ui-vip-collect.js` | Pergunta VIP coletado | bonus-ledger-logic.js | — | só este pacote |
 | `js/ui-bet-entry.js` | Registrar aposta (.be-*) | state.js, utils.js, wager-total-logic.js, finance-logic.js, game-catalog-logic.js, game-catalog-store.js, ui-bet-batch.js | gameCatalog (jogo novo) | só este pacote |
 | `js/ui-bet-batch.js` | Lote colado + 📷 Ler print (.bb-*) | state.js, utils.js, finance-logic.js, bet-batch-logic.js, game-catalog-store.js, game-catalog-logic.js, gemini-reader.js | gameCatalog/gameConfig (bulk) | só este pacote |
 | `js/bet-batch-logic.js` | Parser do lote | game-catalog-logic.js | — (puro) | só este pacote |

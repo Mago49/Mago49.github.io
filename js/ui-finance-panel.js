@@ -209,7 +209,7 @@ import {
 import {
   getExpectedBonusToday, computeBonusDiffToday, getEffectiveOtherBonusForDay,
   getAccumulatedBonusThisWeek, computeAutoAccruedBonusForWeek, buildHighBonusEntry,
-  getVipCollectPrompt, isVipDailyTimed, getVipDailyUnlockTs, normalizeRolloverScale // (43)
+  getVipCollectPrompt, isVipDailyTimed, getVipDailyUnlockTs, normalizeRolloverScale, ROLLOVER_SCALE_MAX // (43) (R até 800x)
 } from './bonus-ledger-logic.js';
 import { getCachedPreferences, saveManualOrder, saveBadgeVisibility } from './user-preferences-store.js';
 import { savePlatform } from './platforms-store.js';
@@ -1479,7 +1479,7 @@ function buildCurrentWeekSection(p, live, closed, liveBalance, ctx) {
 }
 
 // ---------- (Sub-entrega 14) BOTÃO R (escala do Rollover) ----------
-// Botão "R: 1x" + campo numérico escondido (0 a 100). 0 = "sem rollover":
+// Botão "R: 1x" + campo numérico escondido (0 a 800). 0 = "sem rollover":
 // o bônus soma no Saldo, mas o Rollover não muda. Usado em "Inserir bônus
 // hoje", no fechamento de domingo e no "Bônus real da semana passada".
 function buildScaleToggle(ariaLabel) {
@@ -1488,7 +1488,7 @@ function buildScaleToggle(ariaLabel) {
   input.type = 'number';
   input.step = '1';
   input.min = '0';
-  input.max = '100';
+  input.max = String(ROLLOVER_SCALE_MAX);
   input.value = '1';
   input.className = 'history-value-input app-hidden';
   input.setAttribute('aria-label', `${ariaLabel} (0 = sem rollover)`);
@@ -1502,7 +1502,7 @@ function buildScaleToggle(ariaLabel) {
   button.addEventListener('click', () => { input.classList.toggle('app-hidden'); });
   const sync = () => {
     const v = parseInt(input.value, 10);
-    current = (!isNaN(v) && v >= 0) ? Math.min(100, v) : 1;
+    current = (!isNaN(v) && v >= 0) ? Math.min(ROLLOVER_SCALE_MAX, v) : 1;
     paint();
   };
   input.addEventListener('change', () => { sync(); input.value = String(current); });
