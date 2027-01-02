@@ -36,7 +36,8 @@
 
 import { formatCurrency } from './utils.js';
 import { createBonusSplit } from './ui-bonus-split.js'; // (Sub-entrega 16)
-import { parseSplitMoney } from './ui-bonus-split.js'; // (Sub-entrega 17)
+import { parseSplitMoney, makeScaleTypable } from './ui-bonus-split.js'; // (Sub-entrega 17) (R até 800x)
+import { ROLLOVER_SCALE_MAX } from './bonus-ledger-logic.js';
 import {
   previewRollover, planRolloverTarget, addRolloverAdjustment, addRolloverIncrease
 } from './balance-check-logic.js'; // (Sub-entrega 17)
@@ -340,13 +341,14 @@ export function openBalanceCheck({ platform, ctx = {}, pendingRB = 0, mode = 'st
       box.appendChild(scaleRow);
       function setScale(n) {
         // (14) 0 = sem rollover.
-        scale = Math.max(0, Math.min(100, Math.round(n)));
+        scale = Math.max(0, Math.min(ROLLOVER_SCALE_MAX, Math.round(n)));
         val.textContent = scale === 0 ? 'sem rollover' : `${scale}:1`;
         roll.textContent = scale === 0 ? 'Rollover não muda' : `= ${formatCurrency(gap.diff * scale)} no Rollover`;
         minus.disabled = scale <= 0;
-        plus.disabled = scale >= 100;
+        plus.disabled = scale >= ROLLOVER_SCALE_MAX;
       }
       setScale(1);
+      makeScaleTypable(val, () => scale, setScale);
 
       // (16) ➗ Dividir: partes com R diferente. Aberto, esconde o R único.
       const split = createBonusSplit({

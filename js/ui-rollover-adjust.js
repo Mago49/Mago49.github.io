@@ -36,7 +36,8 @@ import {
   previewRollover, planRolloverTarget, addRolloverAdjustment, addRolloverIncrease, ROLLOVER_TOLERANCE,
   listRolloverEntries, setRolloverEntriesIgnored, removeRolloverEntries, ROLLOVER_SOURCE_LABELS // (41)
 } from './balance-check-logic.js';
-import { parseSplitMoney } from './ui-bonus-split.js';
+import { parseSplitMoney, makeScaleTypable } from './ui-bonus-split.js';
+import { ROLLOVER_SCALE_MAX } from './bonus-ledger-logic.js'; // (R até 800x)
 
 let activeClose = null;
 
@@ -446,12 +447,14 @@ export function openBatchCheck({ resolveCtx = () => ({}) } = {}) {
           sc.appendChild(el('span', 'bc-k', `Bônus +${formatCurrency(v.gap.diff)} · Rollover`));
           const val = el('span', 'bc-scale-val', r.scale === 0 ? 'sem' : `${r.scale}:1`);
           const minus = btn('−', 'bc-step', () => { r.scale = Math.max(0, r.scale - 1); paint(); paintFooter(); });
-          const plus = btn('+', 'bc-step', () => { r.scale = Math.min(100, r.scale + 1); paint(); paintFooter(); });
+          const plus = btn('+', 'bc-step', () => { r.scale = Math.min(ROLLOVER_SCALE_MAX, r.scale + 1); paint(); paintFooter(); });
           [minus, plus].forEach(b => { b.style.width = '34px'; b.style.height = '34px'; });
           minus.disabled = r.scale <= 0;
+          plus.disabled = r.scale >= ROLLOVER_SCALE_MAX;
           minus.setAttribute('aria-label', 'Diminuir escala do Rollover do bônus (0 = sem rollover)');
           plus.setAttribute('aria-label', 'Aumentar escala do Rollover do bônus');
           sc.append(minus, val, plus);
+          makeScaleTypable(val, () => r.scale, n => { r.scale = n; paint(); paintFooter(); });
           extra.appendChild(sc);
         }
         if (v.plan.kind === 'above') { // (37) marcador ⬆️ Aumento da linha

@@ -17,11 +17,16 @@
 //   isActive()    — divisão aberta?
 //   refresh()     — redesenha o restante (chamar quando o total mudar)
 //   getParts()    — { ok:true, parts:[{ value, scale }] } | { ok:false, error }
-// Não grava nada. Sem dependências (pode ser usado por deposit-kinds.js).
+// Não grava nada. Importa só o limite do R (bonus-ledger-logic.js, puro).
+//
+// (R até 800x) makeScaleTypable(val, get, set): tocar no número do R abre um
+// campo pra digitar a escala direto — com limite 800, só o − / + não serve.
 // Segurança: tudo por textContent/value.
 
+import { ROLLOVER_SCALE_MAX } from './bonus-ledger-logic.js';
+
 const MAX_PARTS = 5;
-const SCALE_MAX = 100;
+const SCALE_MAX = ROLLOVER_SCALE_MAX;
 
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -43,6 +48,47 @@ export function parseSplitMoney(raw) {
   }
   if (!/^\d+(\.\d+)?$/.test(s)) return NaN;
   return r2(Number(s));
+}
+
+// Torna o número do R digitável. `get()` = escala atual; `set(n)` = a MESMA
+// função do − / + de quem chama (ela arredonda, limita e redesenha).
+// Enter ou sair do campo confirma; Esc ou campo vazio/inválido não muda nada.
+export function makeScaleTypable(val, get, set) {
+  val.setAttribute('role', 'button');
+  val.tabIndex = 0;
+  val.classList.add('bc-scale-typable');
+  val.setAttribute('aria-label', `Escala do Rollover: ${scaleText(get())}. Toque para digitar (0 a ${SCALE_MAX})`);
+  const open = () => {
+    if (!val.parentNode) return;
+    const input = el('input', 'bc-scale-input');
+    input.type = 'number';
+    input.inputMode = 'numeric';
+    input.min = '0';
+    input.max = String(SCALE_MAX);
+    input.step = '1';
+    input.value = String(get());
+    input.setAttribute('aria-label', `Digite a escala do Rollover (0 a ${SCALE_MAX})`);
+    let done = false;
+    const finish = apply => {
+      if (done) return;
+      done = true;
+      const n = Number(input.value);
+      const ok = apply && input.value.trim() !== '' && Number.isFinite(n) && n >= 0;
+      if (input.parentNode) input.replaceWith(val);
+      if (ok) set(Math.min(SCALE_MAX, Math.round(n)));
+      val.setAttribute('aria-label', `Escala do Rollover: ${scaleText(get())}. Toque para digitar (0 a ${SCALE_MAX})`);
+    };
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    val.replaceWith(input);
+    input.focus();
+    input.select();
+  };
+  val.addEventListener('click', open);
+  val.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
 }
 
 function scaleText(s) { return s === 0 ? 'sem rollover' : `${s}:1`; }
@@ -100,6 +146,7 @@ export function createBonusSplit({ getTotal = () => NaN, onToggle = () => {} } =
     minus.disabled = get() <= 0;
     plus.disabled = get() >= SCALE_MAX;
     wrap.append(minus, val, plus);
+    makeScaleTypable(val, get, apply);
     return wrap;
   }
 
